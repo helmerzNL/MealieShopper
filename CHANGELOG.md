@@ -2,6 +2,73 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.1
+
+*English summary: Marley Spoon recipes open and import again. Marley Spoon moved its site to Next.js: the recipe page no longer has the visitor token (`gon.api_token`) the app used to ask the API for the recipe, so every recipe ended in "Marley Spoon returned the recipe in an unknown format". The new page carries the recipe itself in its page data (`self.__next_f`), with the same fields as before; the app now reads it from there, in one request and without a token. Only the recipe with the requested slug or number counts. A page in the old shape still goes through the token. The cooking time now comes from the text on the page (`40-50 minutes` becomes 50). The menu was not affected.*
+
+### Opgelost in 4.33.1
+
+Issue: [#350](https://github.com/helmerzNL/MealieShopper/issues/350).
+
+- **Recepten van Marley Spoon openen en importeren weer.** Na de melding dat elk recept van Marley Spoon eindigde in "Marley Spoon gaf het recept in een onbekend formaat". Marley Spoon heeft zijn site omgezet naar Next.js. De receptpagina heeft het bezoekerstoken (`gon.api_token`) niet meer waarmee de app het recept bij de API opvroeg, maar geeft het recept zelf mee in de gegevens van de pagina (`self.__next_f`), met dezelfde velden als het antwoord van de API. De app leest het recept nu daaruit: één verzoek, zonder token. Alleen het recept met de slug of het nummer van het gevraagde recept telt; staat het er niet in, dan blijft het bij de nette melding en raadt de app niet. Een pagina in de oude vorm gaat nog via het token. Lange teksten, die Next.js in een eigen rij zet, komen er ook goed uit. Het lezen van de pagina (een halve megabyte) loopt buiten de event loop.
+- **De bereidingstijd komt uit de tekst op de pagina.** De nieuwe pagina geeft geen `duration` meer, alleen `40-50 minuten`; dat wordt 50, de bovengrens, net als op de kaarten van het menu.
+- Het menu van Marley Spoon werkte nog en is niet veranderd. De handleiding (Nederlands en Engels) en `docs/onderzoek-marleyspoon.md` beschrijven de nieuwe bron.
+
+### Tests in 4.33.1
+
+- `tests/test_marleyspoon.py`: het recept uit een receptpagina van de Next.js-site in één verzoek zonder token; een lange tekst in een eigen rij, `$undefined` en `$$`; alleen het recept met deze sleutel telt, en een kapotte pagina geeft de nette melding.
+- `tests/test_reported_bugs.py`: melding #350 van 29 november 2026, met de oude vorm van de pagina ernaast.
+
+## v4.33.0
+
+*English summary: The AH offers are complete again. Around 05:00, when the nightly run fetches the offers, AH returned the bonus without product details (no name, brand, size or photo). The app read that as an empty bonus and fell back on thirty searches for food, which replaced the full list of over 3,100 products with about 480 and left out household and drugstore products. Such a bonus now counts as not ready yet: the previous list stays and the daily task tries AH again about every hour, up to six hours later. The daily run now falls at a different time every day, between 07:30 and 09:00 by default, instead of exactly at 05:00. A promotion with tiers shows its highest discount.*
+
+### Opgelost in 4.33.0
+
+Pull request: [#349](https://github.com/helmerzNL/MealieShopper/pull/349).
+
+- **De aanbiedingen van AH zijn weer compleet.** Rond 05:00, als de nachtelijke run de aanbiedingen ophaalt, gaf AH de bonus zonder productgegevens: naam, merk, maat en foto waren leeg, elke nacht sinds 14 november. De app las dat als een lege bonus en viel zonder melding terug op dertig zoekopdrachten naar etenswaren. Die vervingen de volledige lijst van ruim 3100 producten door een stuk of 480, zonder huishouden, drogisterij en dergelijke. Nu telt een bonus waarin de meeste producten geen naam hebben als nog niet klaar: de vorige lijst blijft staan, Instellingen > Koppelen meldt het, en de dagelijkse taak probeert AH ongeveer elk uur opnieuw (na 45 tot 75 minuten), tot zes uur na de run. Mislukt de bonus van AH om een andere reden, dan staat de reden nu in de log voordat de app terugvalt op de zoekopdrachten.
+- **De dagelijkse run valt elke dag op een ander tijdstip**, standaard tussen 07:30 en 09:00 in plaats van precies om 05:00. Een vast tijdstip herkennen de winkels als automatisch verkeer, en rond 05:00 was de bonus van AH nog niet compleet. Het tijdstip is per dag en per installatie anders en blijft na een herstart hetzelfde. `MEALIESHOPPER_OFFERS_SYNC_HOUR` is nu het hele uur waarop het venster begint, de nieuwe `MEALIESHOPPER_OFFERS_SYNC_SPREAD` hoeveel minuten het duurt (standaard 90, 0 is precies op het uur). Instellingen > Koppelen noemt het venster en de volgende run, en `GET /api/offers/status` geeft `window` (`from` en `until`) in plaats van `hour`.
+- **Een actie met staffels toont de hoogste korting**, bijvoorbeeld 60% bij twee stuks en 50% bij een. De app nam de eerste staffel die AH noemde, nu per product die met de laagste prijs per stuk, in welke volgorde AH ze ook geeft.
+
+## v4.32.1
+
+*English summary: Linking Jumbo no longer ends in two confusing errors when the browser console does not show the login code. Firefox only logs `Prevented navigation to "https://auth.jumbo.com/authorize/resume?state=..."` for the Jumbo login, and the code is only in the `Location` header of that request (Network tab). Pasting that address used to give "This code belongs to a different login attempt" (the `state` in it is Auth0's own) or, without a login in progress, a bare "Jumbo fout". The link now says that the address is not the code and where to find it, the setup guide and Settings > Link > Jumbo show the Network-tab route in a short note under the steps, and a missing login in progress is explained instead of hidden.*
+
+### Opgelost in 4.32.1
+
+Issue: [#347](https://github.com/helmerzNL/MealieShopper/issues/347).
+
+- **Jumbo koppelen: duidelijke melding als de code niet in de console staat.** Na de melding dat de console alleen `Prevented navigation to “https://auth.jumbo.com/authorize/resume?state=...”` toonde en de code niet. Dat adres is het tussenstation waar Auth0 de browser na het inloggen naartoe stuurt; pas het antwoord daarop verwijst naar `jumbo://callbacks/login?code=...`, en de console toont dat adres niet. De code staat dan alleen in de `Location`-header van dat verzoek, in het tabblad **Netwerk**. Plakte je het tussenadres, dan kreeg je "Deze code hoort bij een andere inlogpoging" (het `state=` erin is een eigen waarde van Auth0, niet die van onze inlogpoging) en, zonder lopende login, alleen "Jumbo fout". Nu zegt de koppeling dat dit adres de code niet bevat en waar je de regel `Location: jumbo://callbacks/login?code=...` wel vindt. Tekst zonder `code=` (en geen kale code of refresh-token) krijgt de melding dat er geen code in staat, zonder dat er iets bij Jumbo wordt ingewisseld. Een geplakte regel mag nu ook beginnen met `Location:`.
+- **"Geen lopende Jumbo-login" is weer te lezen.** `_pending` gaf een gewone `RuntimeError`, die de route als 424 "Jumbo fout" meldde, terwijl de tekst zegt wat je moet doen (opnieuw *Inloggen bij Jumbo* kiezen). Het is nu een `JumboAuthError`: een 400 met de tekst zelf.
+- **Een korte uitleg bij de koppeling.** Onder de stappen bij **Instellingen > Koppelen > Jumbo** en in de installatiehulp staat een regel over wat te doen als de console alleen `Prevented navigation to …` toont: de route via het tabblad Netwerk. De handleiding (Nederlands en Engels) beschrijft die route ook, met de twee nieuwe meldingen bij Problemen oplossen.
+
+### Tests in 4.32.1
+
+- `tests/test_reported_bugs.py` (`JumboLoginWithoutConsoleCodeTest`): het tussenadres, met en zonder `https://`, en zonder en met lopende login, geeft de uitleg en nooit "een andere inlogpoging" of "Jumbo fout". De test faalt op de code van 4.32.0.
+- `tests/test_jumbo.py`: het tussenadres en tekst zonder code worden geweigerd zonder iets in te wisselen; een regel met `Location:` ervoor en een kale code worden wel ingewisseld; de route geeft een 400 met de uitleg.
+
+## v4.32.0
+
+*English summary: Offers open fast again after a write to the price catalogue. A single new link or price used to make the whole prepared read model of the shared prices invalid, so every /api/offers until the next start or night took the slow fallbacks (1.4 to 2 s locally, 6.3 s measured on a server), and the next build started from scratch (24 to 31 s). SQLite triggers now mark only the touched products, names and receipt inputs, and the next request updates only those (4 to 6 ms). The answer after a write takes as long as the ready answer (about 0.2 s locally). The nightly run warms the offers again once the background rounds that still write have finished, SQLite reads the database through mmap (on ZFS a scan went from 290 to 80 ms), and the page asks for the offers one round trip after it has loaded instead of after four. The verdict for the offers holds about a quarter fewer objects for the garbage collector.*
+
+### Sneller in 4.32.0
+
+Pull request: [#346](https://github.com/helmerzNL/MealieShopper/pull/346).
+
+- **De aanbiedingen na een schrijfactie.** Een nieuwe koppeling of een prijs, ook van een product dat niet in de aanbieding is, maakte het hele voorbereide leesmodel van de gedeelde prijzen ongeldig. Tot de volgende start of nacht nam elke /api/offers dan de trage weg langs alle folderproducten en alle bonregels: lokaal 1,4 tot 2 s, op de server 6,3 s. Nu schrijven SQLite-triggers per geraakt product, naam, koppeling en bonregel een rij in `shared_price_dirty`, en werkt de volgende aanvraag alleen die rijen af (4 tot 6 ms in plaats van een nieuwe bouw van 24 tot 31 s). De lijst na een schrijfactie duurt nu even lang als een lijst uit een klaar leesmodel, lokaal ongeveer 0,2 s. Een aanvraag werkt hooguit 2048 producten af, de rest gaat op de achtergrond.
+- **Een nieuwe dag** werkt alleen de producten uit de aanbiedingen en die met een aankoop of bonregel na de vorige bouw bij, en een deploy bouwt het leesmodel niet meer opnieuw op: het hangt aan zijn formaat, niet aan de versie van de app.
+- **De nachtelijke run warmt de aanbiedingen nog een keer op** als de rondes voor losse namen en de prijsindex klaar zijn. Op 17-11-2026 schreef de ronde voor losse namen na het opwarmen nog 17 koppelingen, en de eerste bezoeker van die dag wachtte 6,3 s.
+- **Na middernacht** warmt de app de catalogi en de aanbiedingen op. De lijst hangt aan de dag, dus tussen middernacht en de nachtelijke run rekende de eerste bezoeker hem op de aanvraag uit.
+- **SQLite leest de database via mmap** (`MEALIESHOPPER_SQLITE_MMAP_MB`, standaard 1024, 0 zet het uit). Zonder mmap haalt SQLite elke pagina van 4 KB met een eigen leesopdracht op. Op ZFS met records van 128 KB kostte een scan van `offer_history` in de container van productie zo 290 ms, met mmap 80 ms.
+- **De pagina vraagt de aanbiedingen eerder aan.** Na het laden wachtte /api/offers op vier aanvragen na elkaar: de inlogstatus, de installatiehulp, de passkeys en de status van Mealie. De inlogstatus en de installatiehulp gaan nu samen, het scherm opent voor de passkeys en de winkelstatussen, en de eerste dag van de week staat al in de pagina (`data-week-start`, van de server) of in het geheugen van de browser. Met een 4x tragere processor en 4G begon /api/offers zo 0,19 s na het laden in plaats van 0,66 s.
+- **Het mandje van AH** werd met dat eerder openen twee keer opgevraagd: een tweede aanvraag voor dezelfde winkel wacht nu op de eerste.
+- **Minder objecten voor de garbage collector** bij het oordeel van de aanbiedingen. Het hield de folderacties van de hele lijn als dicts vast (bij AH ruim 20.000) en alle bewaarde prijzen van twee weken als rijen (14.700), terwijl het van een folderactie alleen het begin, het eind en de prijs leest en van de prijzen alleen de nieuwste per product. Na een stap in de rekenthread zijn het nu hooguit 64.800 objecten in plaats van 89.400, en het opwarmen van AH duurt met gedeelde prijzen 1,2 s in plaats van 1,5 s.
+
+### Database en back-up in 4.32.0
+
+- Nieuwe tabellen voor het leesmodel van de gedeelde prijzen: `shared_price_dirty`, `shared_price_receipt_keys`, `shared_price_receipt_names` en `shared_price_receipt_prices`, met triggers op de tabellen van de catalogus. Ze zijn afgeleid en staan niet in een back-up. Het formaat van het leesmodel gaat naar `search-v4`, dus de eerste start na de update bouwt het een keer opnieuw op.
+
 ## v4.31.0
 
 *English summary: The week menu has an **Edit week menu** button next to sync. While it is on, you drag meals with the mouse or your finger to another day; hold a meal on the arrow to the previous or next week for a moment and the week menu moves a week, so you can put it in another week. Dropping sends only the new day to Mealie; the meal, its recipe and servings stay as they were.*

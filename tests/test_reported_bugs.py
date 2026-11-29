@@ -18,7 +18,7 @@ import tempfile
 import unittest
 import zipfile
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
@@ -30,7 +30,9 @@ import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
+import test_jumbo  # idem: de opzet van de Jumbo-login
 import test_loose_names  # idem: de opzet van de losse aankoopnamen
+import test_marleyspoon  # idem: de receptpagina van Marley Spoon
 import test_offers  # idem: de opzet van de receptvoorstellen
 import test_offers_scan_js  # idem: de Node-opbouw van offers.js
 import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeelde keuzelijst
@@ -49,8 +51,10 @@ from mealieshopper import (
     auth,
     deals,
     image_cache,
+    jumbo,
     line_offers,
     loose_names,
+    marleyspoon,
     offer_categories,
     offer_ranking,
     offers,
@@ -2535,3 +2539,205 @@ console.log(JSON.stringify([watchedDetailHtml({json.dumps(product)}, 600), watch
         self.assertIn("<div>watched.stat.size=750 g</div>", unknown)
         self.assertNotIn("watched.pack.unknown", unknown)
         self.assertIn("<div>watched.stat.packaging=750 g · watched.pack.bag</div>", known)
+
+
+async def test_2026_11_17_offers_after_a_catalogue_write_reindex_only_the_touched_product(data_dir: Path, monkeypatch: Any) -> None:
+    """Melding (2026-11-17): "Aanbiedingen vers geopend nog steeds traag: na een schrijfactie in de catalogus rekende /api/offers
+    seconden".
+
+    Elke schrijfactie in een tabel van de catalogus maakte het hele voorbereide leesmodel ongeldig, ook een prijs van een product
+    dat niet in de aanbieding is en een eigen koppeling van de nachtelijke run (`loose_names`). Tot de volgende start of nacht nam
+    elke aanvraag dan de trage weg: de folderregels met een Python-functie over alle folderproducten van `offer_history`
+    (`ms_folder_candidate`) en het opnieuw koppelen van alle bonregels met een scan over alle namen. In productie 6,3 s. Nu zet een
+    trigger alleen het geraakte product klaar (`shared_price_dirty`), en werkt de aanvraag alleen dat product bij."""
+    from mealieshopper import shared_price_overlay, shared_price_readmodel, telemetry
+
+    monkeypatch.setenv("MEALIESHOPPER_SHARED_PRICES", "true")
+    monkeypatch.setenv("MEALIESHOPPER_TELEMETRY", "true")
+    monkeypatch.setenv("PASSKEY_AUTH_ENABLED", "false")
+    today: str = prices._now()[:10]
+    async with ah_orders._connect():
+        pass
+    async with price_import._connect():
+        pass
+    async with prices._connect() as conn:
+        await conn.executemany(
+            "INSERT INTO price_observations(store,product_id,day,source,title,brand,unit_size,price,seen_at) VALUES('ah',?,?,'search',?,'AH',?,?,?)",
+            [
+                ("1", today, "AH Halfvolle melk", "1 l", 1.29, today + "T08:00:00+00:00"),
+                ("2", today, "AH Basmati rijst", "1 kg", 2.49, today + "T08:00:00+00:00"),
+            ],
+        )
+        await conn.execute(
+            "INSERT INTO offers(store,product_id,position,title,brand,unit_size,price) VALUES('ah','1',0,'AH Halfvolle melk','AH','1 l',0.99)"
+        )
+        await conn.execute(
+            "INSERT INTO offer_history(store,product_id,title,first_seen,last_seen) VALUES('ah','folder:1','Alle AH Halfvolle melk',?,?)",
+            (today + "T05:00:00+00:00", today + "T05:00:00+00:00"),
+        )
+        await conn.execute("INSERT INTO ah_receipts(receipt_id,date_time,first_seen,details_synced) VALUES('r1',?,?,1)", (today + "T10:00:00", today))
+        await conn.execute(
+            "INSERT INTO ah_receipt_items(receipt_id,position,product_id,name,quantity,price) VALUES('r1',0,NULL,'AH HALFVOLLE MELK',1,1.29)"
+        )
+        await conn.commit()
+    await shared_price_overlay.prepare("ah")
+    # De schrijfacties: een eigen koppeling die bij geen bonregel hoort (zoals de meting) en een prijs van een product buiten de aanbiedingen.
+    async with prices._connect() as conn:
+        await conn.execute(
+            "INSERT INTO product_links(store,kind,key,product_id,title,brand,unit_size,image,source_name,created_at,origin) "
+            "VALUES('ah','name','zz-probe','999999999','probe','','','','probe',?,'exact')",
+            (today,),
+        )
+        await conn.execute("DELETE FROM product_links WHERE key='zz-probe'")
+        await conn.execute(
+            "INSERT INTO price_observations(store,product_id,day,source,title,brand,unit_size,price,seen_at) "
+            "VALUES('ah','2',?,'ahprijsindex','AH Basmati rijst','AH','1 kg',2.39,?)",
+            (prices._days_ago(today, 7), today + "T09:00:00+00:00"),
+        )
+        await conn.commit()
+
+    indexed: list[list[str]] = []
+    original_index: Any = shared_price_readmodel.index_batch
+
+    async def index_batch(conn: Any, snapshot: Any, store: str, day: str, ids: list[str]) -> None:
+        indexed.append(list(ids))
+        await original_index(conn, snapshot, store, day, ids)
+
+    queries: list[str] = []
+    original_query: Any = telemetry.Recording.add_query
+
+    def add_query(self: Any, seconds: float, label: str) -> None:
+        queries.append(label)
+        original_query(self, seconds, label)
+
+    monkeypatch.setattr(shared_price_readmodel, "index_batch", index_batch)
+    monkeypatch.setattr(telemetry.Recording, "add_query", add_query)
+    app: Any = create_app()
+    async with app.test_app() as running:
+        response: Any = await running.test_client().get("/api/offers?store=ah")
+        assert response.status_code == 200
+        body: dict[str, Any] = await response.get_json()
+    assert body["offers"][0]["verdict"]["regular"]["price"] == 1.29
+    assert indexed == [["2"]], indexed
+    assert queries, "de telemetrie mat geen enkele query"
+    assert not [sql for sql in queries if "ms_folder_candidate" in sql], "folderregels zonder leesmodel"
+    assert not [sql for sql in queries if "WITH names AS MATERIALIZED" in sql], "alle bonregels opnieuw gekoppeld"
+
+
+class JumboLoginWithoutConsoleCodeTest(test_jumbo.TempDataDirTest):
+    def test_2026_11_24_the_resume_address_from_firefox_is_explained_instead_of_failing_twice(self) -> None:
+        # Melding #347: "Krijg een foutmelding bij koppeling met Jumbo, waarin geen callback code in developer mode te zien is. In de console
+        # staat Prevented navigation to https://auth.jumbo.com/authorize/resume?state=... due to an unknown protocol. Als ik die auth state
+        # opgeef als link krijg ik 'jumbo fout' en als ik https:// weglaat krijg ik 'This code belongs to a different login attempt'."
+        # De console toont hier het tussenadres (/authorize/resume), niet de doorverwijzing naar jumbo://; de code staat dan alleen in de
+        # Location-header van het antwoord op dat verzoek (tabblad Netwerk). De koppeling zegt dat nu, in plaats van "Jumbo fout" (geen
+        # lopende login: een RuntimeError die de route als 424 meldde) of "een andere inlogpoging" (het state= is van Auth0, niet van ons).
+        resume = "https://auth.jumbo.com/authorize/resume?state=123eenlangestring456"
+        with self.assertRaises(jumbo.JumboAuthError) as raised:  # geen lopende login: de tekst van onszelf, geen "Jumbo fout"
+            run(jumbo.link_account("jumbo://callbacks/login?code=abc"))
+        self.assertIn("lopende Jumbo-login", str(raised.exception))
+        for login in (False, True):
+            if login:
+                run(jumbo.start_login())
+            for pasted in (resume, resume.removeprefix("https://")):
+                with self.subTest(login=login, pasted=pasted), self.assertRaises(jumbo.JumboAuthError) as raised:
+                    run(jumbo.link_account(pasted))
+                self.assertIn("Location: jumbo://callbacks/login?code=", str(raised.exception))
+                self.assertNotIn("andere inlogpoging", str(raised.exception))
+
+
+# 2026-11-24: een product dat AH deze week in de bonus had, stond niet bij de aanbiedingen. Om 05:00, bij de nachtelijke run, gaf
+# de GraphQL van AH de bonus zonder productgegevens: titel, merk, maat en foto waren null (de auditlog, elke nacht sinds 14 november).
+# De app las dat als een lege bonus en viel zonder melding terug op dertig zoekopdrachten naar etenswaren. Die vervingen de volledige
+# lijst van ruim 3100 producten door een stuk of 480, zonder huishouden en drogisterij.
+class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
+    START: ClassVar[str] = "2026-11-23"
+    END: ClassVar[str] = "2026-11-29"
+
+    def feed(self, titled: bool) -> dict[str, Any]:
+        product: dict[str, Any] = test_offers._gql_product(500001, "AH Keukenpapier", 3.99)
+        if not titled:  # zoals AH hem om 05:00 gaf: alleen het id en de prijs
+            product = {**product, "title": None, "brand": None, "salesUnitSize": None, "imagePack": None}
+        promotion: dict[str, Any] = test_offers._promotion("900001", "1 stuk 50%", self.START, self.END, [product], category="Huishouden")
+        return {"bonusPeriods": [{"startDate": self.START, "endDate": self.END, "weekNumber": 48}], "bonusPromotions": [promotion]}
+
+    def sync_all(self, titled: bool) -> tuple[dict[str, Any], mock.MagicMock]:
+        food: list[dict[str, Any]] = [{"id": "1", "title": "Kipfilet", "price": 3.0}]
+        with (
+            mock.patch.object(offers, "linked", side_effect=lambda store: store == "ah"),
+            mock.patch.object(ah, "get_token", return_value="t"),
+            mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(titled), [])),
+            mock.patch.object(ah, "_request_json", side_effect=ah.AhHttpError("404: Failed dependency", 404)),
+            mock.patch.object(ah, "_bonus_from_search", return_value=food) as search,
+            mock.patch.object(ah, "date") as fake_date,
+        ):
+            fake_date.today.return_value = date(2026, 11, 24)
+            result: dict[str, Any] = run(offers.sync_all())
+        return result, search
+
+    def titles(self) -> list[str]:
+        return [offer["title"] for offer in run(offers.load("ah"))["offers"]]
+
+    def test_2026_11_24_a_bonus_without_product_details_keeps_the_full_list(self) -> None:
+        self.sync_all(titled=True)
+        self.assertEqual(self.titles(), ["AH Keukenpapier"])
+        with self.assertLogs(offers.log, "WARNING") as logs:
+            result, search = self.sync_all(titled=False)
+        self.assertTrue(result["stores"]["ah"]["retry"], "later opnieuw proberen")
+        self.assertIn("zonder productgegevens", result["stores"]["ah"]["error"])
+        search.assert_not_called()  # de zoekopdrachten zouden de volledige lijst vervangen door een deel
+        self.assertEqual(self.titles(), ["AH Keukenpapier"], "de bewaarde lijst blijft staan")
+        self.assertIn("zonder productgegevens", "\n".join(logs.output), "de fout staat in de log")
+
+    def test_2026_11_24_the_nightly_run_tries_ah_again_later_in_the_morning(self) -> None:
+        nightly: datetime = datetime(2026, 11, 24, 5, 0, tzinfo=timezone.utc)
+        result, _ = self.sync_all(titled=False)
+        run(offers_schedule._record("scheduled", result, nightly))
+        jitter = mock.patch.object(offers_schedule, "RETRY_JITTER_MINUTES", 0)  # precies een uur, de spreiding: RandomTimeTest
+        jitter.start()
+        self.addCleanup(jitter.stop)
+        with mock.patch.object(offers, "sync_all", side_effect=AssertionError("alleen de winkel die het opnieuw moet proberen")):
+            self.assertFalse(run(offers_schedule.retry_if_due(nightly + timedelta(minutes=15))), "pas na een uur")
+            with mock.patch.object(offers, "sync", side_effect=ah.BonusIncomplete("nog steeds zonder productgegevens")):
+                self.assertTrue(run(offers_schedule.retry_if_due(nightly + timedelta(hours=1))))
+            self.assertFalse(run(offers_schedule.retry_if_due(nightly + timedelta(hours=1, minutes=15))), "een keer per uur")
+            with (
+                mock.patch.object(ah, "get_token", return_value="t"),
+                mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(True), [])),
+                mock.patch.object(ah, "date") as fake_date,
+                mock.patch.object(prices, "warm_catalogues", return_value=None) as catalogues,
+            ):
+                fake_date.today.return_value = date(2026, 11, 24)
+                self.assertTrue(run(offers_schedule.retry_if_due(nightly + timedelta(hours=3))), "om 08:00 is AH er weer")
+            catalogues.assert_called_once()
+            self.assertFalse(run(offers_schedule.retry_if_due(nightly + timedelta(hours=4))), "gelukt: niets meer te doen")
+        status: dict[str, Any] = run(offers_schedule.status(nightly + timedelta(hours=4)))
+        self.assertEqual(status["lastResult"]["stores"]["ah"]["count"], 1)
+        self.assertNotIn("retry", status["lastResult"]["stores"]["ah"])
+        self.assertEqual(self.titles(), ["AH Keukenpapier"])
+
+    def test_2026_11_24_the_retries_stop_six_hours_after_the_nightly_run(self) -> None:
+        nightly: datetime = datetime(2026, 11, 24, 4, 0, tzinfo=timezone.utc)
+        run(offers_schedule._record("scheduled", {"stores": {"ah": {"error": "zonder productgegevens", "retry": True}}}, nightly))
+        with mock.patch.object(offers, "sync_store", side_effect=AssertionError("na het venster geen poging meer")):
+            self.assertFalse(run(offers_schedule.retry_if_due(nightly + offers_schedule.RETRY_WINDOW)))
+        with mock.patch.object(offers, "sync_store", return_value={"error": "nog niet", "retry": True}) as sync_store:
+            self.assertTrue(run(offers_schedule.retry_if_due(nightly + offers_schedule.RETRY_WINDOW - timedelta(minutes=15))))
+        sync_store.assert_awaited_once_with("ah")
+
+
+class MarleySpoonRecipeOnTheNextSiteTest(test_marleyspoon.TempDataDirTest):
+    def test_2026_11_29_a_recipe_of_the_new_marley_spoon_site_opens_and_imports_again(self) -> None:
+        # Melding #350: "Marley Spoon gaf het recept in een onbekend formaat" bij het openen van een recept van Marley Spoon (4.31.0).
+        # De site is een Next.js-site geworden: de receptpagina heeft geen bezoekerstoken (`gon.api_token`) meer, waarmee de app het
+        # receptdetail bij de API opvroeg, maar geeft het recept zelf mee in de gegevens van de pagina (`self.__next_f`). Dat lezen we
+        # nu, met een verzoek en zonder token; een pagina in de oude vorm gaat nog via het token.
+        with served(side_effect=[test_marleyspoon.next_page(test_marleyspoon.PAGE_DETAIL)]) as ask:
+            recipe: dict[str, Any] = run(marleyspoon.get_recipe(test_marleyspoon.SLUG))
+        self.assertEqual(len(ask.calls), 1, "alleen de receptpagina, geen API")
+        self.assertEqual(recipe["ingredients"], ["150g bulgur", "peper en zout"])
+        self.assertEqual(recipe["steps"], ["Bulgur koken: Voeg de bulgur toe.\nRoer door."])
+        self.assertEqual(marleyspoon.jsonld(recipe)["totalTime"], "PT40M")
+        with served(side_effect=test_marleyspoon.detail_requests()) as ask:  # de oude vorm blijft werken
+            self.assertEqual(run(marleyspoon.get_recipe(test_marleyspoon.SLUG))["minutes"], 30)
+        self.assertEqual(len(ask.calls), 2)
