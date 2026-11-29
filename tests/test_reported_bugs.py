@@ -32,6 +32,7 @@ import test_history_chart_js  # als module, voor de Node-opbouw van offers_histo
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
 import test_loose_names  # idem: de opzet van de losse aankoopnamen
+import test_marleyspoon  # idem: de receptpagina van Marley Spoon
 import test_offers  # idem: de opzet van de receptvoorstellen
 import test_offers_scan_js  # idem: de Node-opbouw van offers.js
 import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeelde keuzelijst
@@ -53,6 +54,7 @@ from mealieshopper import (
     jumbo,
     line_offers,
     loose_names,
+    marleyspoon,
     offer_categories,
     offer_ranking,
     offers,
@@ -2722,3 +2724,20 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
         with mock.patch.object(offers, "sync_store", return_value={"error": "nog niet", "retry": True}) as sync_store:
             self.assertTrue(run(offers_schedule.retry_if_due(nightly + offers_schedule.RETRY_WINDOW - timedelta(minutes=15))))
         sync_store.assert_awaited_once_with("ah")
+
+
+class MarleySpoonRecipeOnTheNextSiteTest(test_marleyspoon.TempDataDirTest):
+    def test_2026_11_29_a_recipe_of_the_new_marley_spoon_site_opens_and_imports_again(self) -> None:
+        # Melding #350: "Marley Spoon gaf het recept in een onbekend formaat" bij het openen van een recept van Marley Spoon (4.31.0).
+        # De site is een Next.js-site geworden: de receptpagina heeft geen bezoekerstoken (`gon.api_token`) meer, waarmee de app het
+        # receptdetail bij de API opvroeg, maar geeft het recept zelf mee in de gegevens van de pagina (`self.__next_f`). Dat lezen we
+        # nu, met een verzoek en zonder token; een pagina in de oude vorm gaat nog via het token.
+        with served(side_effect=[test_marleyspoon.next_page(test_marleyspoon.PAGE_DETAIL)]) as ask:
+            recipe: dict[str, Any] = run(marleyspoon.get_recipe(test_marleyspoon.SLUG))
+        self.assertEqual(len(ask.calls), 1, "alleen de receptpagina, geen API")
+        self.assertEqual(recipe["ingredients"], ["150g bulgur", "peper en zout"])
+        self.assertEqual(recipe["steps"], ["Bulgur koken: Voeg de bulgur toe.\nRoer door."])
+        self.assertEqual(marleyspoon.jsonld(recipe)["totalTime"], "PT40M")
+        with served(side_effect=test_marleyspoon.detail_requests()) as ask:  # de oude vorm blijft werken
+            self.assertEqual(run(marleyspoon.get_recipe(test_marleyspoon.SLUG))["minutes"], 30)
+        self.assertEqual(len(ask.calls), 2)

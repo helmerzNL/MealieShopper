@@ -54,6 +54,42 @@ DETAIL = {
 }
 
 
+# Het recept zoals de receptpagina van de Next.js-site het meegeeft (sinds november 2026): de vorm van DETAIL, met de slug
+# en zonder `duration`, maar met de tijd als tekst.
+PAGE_DETAIL = {
+    "id": 710152,
+    "rootId": 59133,
+    "slug": SLUG,
+    "title": "Bulgurbowl met kikkererwten",
+    "subtitle": "met tahin",
+    "description": "Alles uit __één__ kom.",
+    "recipeServingTime": "30-40 minuten",
+    "image": {"url": "https://marleyspoon.com/media/recipes/1/large/a.jpeg", "alt": None},
+    "chef": {"name": "Matthias"},
+    "utensils": [{"name": "oven"}],
+    "nutritionalInformation": [
+        {"name": "Kilocalorieën", "key": "energy_kcal", "perPortion": 945, "unit": "kcal"},
+        {"name": "Vetten", "key": "total_fat", "perPortion": 44.5, "unit": "g"},
+    ],
+    "shippedIngredients": [{"name": "150g bulgur", "nameWithQuantity": "150g bulgur", "image": {"url": "https://x/b.jpeg", "alt": None}}],
+    "assumedIngredients": [{"name": "peper en zout"}],
+    "steps": [{"title": "Bulgur koken", "description": "Voeg de __bulgur__ toe.\nRoer door.", "image": {"url": "https://x/s.jpeg"}}],
+}
+
+
+def next_page(*recipes, texts=None, size=50):
+    """Een receptpagina van de Next.js-site: de gegevens van de pagina in stukjes van `size` tekens, met een rij zonder nummer
+    (`:HL`), lange teksten in eigen rijen (`nummer:T<lengte in bytes>,<tekst>`) en per recept een rij met een verwijzing erheen."""
+    rows = ['1:"$Sreact.fragment"\n', ':HL["/public-pages/_next/static/chunks/a.css","style"]\n']
+    rows += [f"{number}:T{len(text.encode()):x},{text}" for number, text in (texts or {}).items()]
+    for number, item in enumerate(recipes, start=0x23):
+        rows.append(f"{number:x}:" + json.dumps(["$", "$L27", None, {"recipe": item}], ensure_ascii=False) + "\n")
+        rows.append(f'{number + 1:x}:["$","$L2c",null,{{"ingredients":"${number:x}:props:recipe:shippedIngredients"}}]\n')
+    stream = "".join(rows)
+    scripts = "".join(f"<script>self.__next_f.push([1,{json.dumps(stream[i : i + size])}])</script>" for i in range(0, len(stream), size))
+    return httpx.Response(200, text=f"<html><script>(self.__next_f=self.__next_f||[]).push([0])</script>{scripts}</html>")
+
+
 def foreign(url):
     """Een antwoord dat ons naar een ander adres stuurt (Marley Spoon volgt geen redirects)."""
     return httpx.Response(302, headers={"Location": url})
@@ -176,6 +212,44 @@ class RecipeTest(TempDataDirTest):
         self.assertNotIn("image", minimal)
         self.assertNotIn("nutrition", minimal)
         self.assertNotIn(TOKEN, json.dumps(data))
+
+    def test_the_recipe_comes_from_its_page_in_one_request_and_nothing_is_written(self):
+        # De Next.js-site (sinds november 2026) zet het recept in de pagina zelf; een bezoekerstoken is er niet meer (#350).
+        with served(side_effect=[next_page(PAGE_DETAIL)]) as ask:
+            recipe = run(marleyspoon.get_recipe(SLUG))
+        [call] = [call.request for call in ask.calls]
+        self.assertEqual((call.method, str(call.url)), ("GET", f"https://marleyspoon.nl/menu/{SLUG}"))
+        self.assertNotIn("Authorization", call.headers)
+        self.assertEqual(recipe["ingredients"], ["150g bulgur", "peper en zout"])
+        self.assertEqual(recipe["steps"], ["Bulgur koken: Voeg de bulgur toe.\nRoer door."])
+        self.assertEqual(
+            (recipe["name"], recipe["minutes"], recipe["portions"], recipe["description"]),
+            ("Bulgurbowl met kikkererwten met tahin", 40, "2", "Alles uit één kom."),  # 40: de bovengrens van 30-40 minuten
+        )
+        self.assertEqual(recipe["nutrition"], {"calories": "945 kcal", "fatContent": "44.5 g"})
+        self.assertEqual(recipe["image"], "https://marleyspoon.com/media/recipes/1/large/a.jpeg")
+        self.assertEqual(marleyspoon.jsonld(recipe)["totalTime"], "PT40M")
+
+    def test_a_long_text_in_its_own_row_and_a_dollar_are_read_as_meant(self):
+        long = "Een lange beschrijving met é en ✓. " * 40  # Next.js zet een lange tekst in een eigen rij, de lengte in bytes
+        item = {**PAGE_DETAIL, "description": "$1a", "subtitle": "$undefined", "steps": [{"title": "$$5 korting", "description": "$1b"}]}
+        with served(side_effect=[next_page(item, texts={"1a": long, "1b": "Roer\ndoor."}, size=7)]):
+            recipe = run(marleyspoon.get_recipe(SLUG))
+        self.assertEqual(recipe["description"], long.strip())
+        self.assertEqual(recipe["name"], "Bulgurbowl met kikkererwten")  # `$undefined` is geen ondertitel
+        self.assertEqual(recipe["steps"], ["$5 korting: Roer\ndoor."])  # `$$` is een tekst die met een dollar begint
+
+    def test_only_the_recipe_of_this_key_counts(self):
+        other = {**PAGE_DETAIL, "id": 1, "slug": "1-iets-anders", "title": "Iets anders"}
+        with served(side_effect=[next_page(other, PAGE_DETAIL)]):
+            self.assertEqual(run(marleyspoon.get_recipe(SLUG))["name"], "Bulgurbowl met kikkererwten met tahin")
+        with served(side_effect=[next_page(other)]):  # alleen een ander recept en geen token: niet gokken
+            with self.assertRaises(marleyspoon.MarleySpoonError):
+                run(marleyspoon.get_recipe(SLUG))
+        for broken in ('<script>self.__next_f.push([1,"23:[{\\"shippedIngredients\\":"])</script>', '<script>self.__next_f.push([1,"x"])</script>'):
+            with served(side_effect=[httpx.Response(200, text=broken)]):
+                with self.assertRaises(marleyspoon.MarleySpoonError, msg=broken):
+                    run(marleyspoon.get_recipe(SLUG))
 
     def test_a_page_without_a_token_or_a_foreign_redirect_is_refused(self):
         for first in (page(token=""), page(url="https://evil.example/x")):

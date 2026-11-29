@@ -632,7 +632,7 @@ The **Meal kits** tab (between Stores and Basket) shows the public weekly menus 
 
 Tapping a card opens the recipe (with ingredients and method, with **Import** and the link **View at HelloFresh** or **View at Marley Spoon**); **Plan** sits at the bottom. Importing puts the recipe with ingredients, method and nutrition in Mealie (for two people at Marley Spoon). If Mealie refuses the recipe there is one second attempt without photo and nutrition. Every import attempt is in the audit log.
 
-This is unofficial: neither provider has a public API. MealieShopper only reads public data, sparingly (one request at a time, with a pause and its own User-Agent) and cannot promise that it keeps working: if a provider changes its site, the menu or the import stops working for a while. At Marley Spoon the import asks for the recipe with the visitor token that every recipe page gives every visitor; that token is never stored or logged. The recipes and photos remain the providers'. The traffic is in the audit log (filters **HelloFresh** and **Marley Spoon**).
+This is unofficial: neither provider has a public API. MealieShopper only reads public data, sparingly (one request at a time, with a pause and its own User-Agent) and cannot promise that it keeps working: if a provider changes its site, the menu or the import stops working for a while. At Marley Spoon the import reads the recipe from the recipe page itself, as your browser gets it (since 4.33.1; before that the app asked for it with a visitor token from that page, which the new site no longer gives). A token is never stored or logged. The recipes and photos remain the providers'. The traffic is in the audit log (filters **HelloFresh** and **Marley Spoon**).
 
 ### Dark and light
 

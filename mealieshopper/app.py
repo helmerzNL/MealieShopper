@@ -2146,7 +2146,7 @@ def create_app() -> Quart:
             # poging vast in het auditlog; het volledige antwoord staat alleen in het serverlogboek.
             return hellofresh_error(exc)
 
-    # Marley Spoon: het menu, en het recept in Mealie zetten (het detail vraagt het bezoekerstoken van de receptpagina)
+    # Marley Spoon: het menu, en het recept in Mealie zetten (het detail staat in de receptpagina)
     def marleyspoon_error(exc: Exception) -> Any:
         if isinstance(exc, marleyspoon.MarleySpoonError):
             app.logger.warning("Marley Spoon: %s", exc, exc_info=exc.__cause__ is not None)

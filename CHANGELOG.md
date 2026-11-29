@@ -2,6 +2,23 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.1
+
+*English summary: Marley Spoon recipes open and import again. Marley Spoon moved its site to Next.js: the recipe page no longer has the visitor token (`gon.api_token`) the app used to ask the API for the recipe, so every recipe ended in "Marley Spoon returned the recipe in an unknown format". The new page carries the recipe itself in its page data (`self.__next_f`), with the same fields as before; the app now reads it from there, in one request and without a token. Only the recipe with the requested slug or number counts. A page in the old shape still goes through the token. The cooking time now comes from the text on the page (`40-50 minutes` becomes 50). The menu was not affected.*
+
+### Opgelost in 4.33.1
+
+Issue: [#350](https://github.com/helmerzNL/MealieShopper/issues/350).
+
+- **Recepten van Marley Spoon openen en importeren weer.** Na de melding dat elk recept van Marley Spoon eindigde in "Marley Spoon gaf het recept in een onbekend formaat". Marley Spoon heeft zijn site omgezet naar Next.js. De receptpagina heeft het bezoekerstoken (`gon.api_token`) niet meer waarmee de app het recept bij de API opvroeg, maar geeft het recept zelf mee in de gegevens van de pagina (`self.__next_f`), met dezelfde velden als het antwoord van de API. De app leest het recept nu daaruit: één verzoek, zonder token. Alleen het recept met de slug of het nummer van het gevraagde recept telt; staat het er niet in, dan blijft het bij de nette melding en raadt de app niet. Een pagina in de oude vorm gaat nog via het token. Lange teksten, die Next.js in een eigen rij zet, komen er ook goed uit. Het lezen van de pagina (een halve megabyte) loopt buiten de event loop.
+- **De bereidingstijd komt uit de tekst op de pagina.** De nieuwe pagina geeft geen `duration` meer, alleen `40-50 minuten`; dat wordt 50, de bovengrens, net als op de kaarten van het menu.
+- Het menu van Marley Spoon werkte nog en is niet veranderd. De handleiding (Nederlands en Engels) en `docs/onderzoek-marleyspoon.md` beschrijven de nieuwe bron.
+
+### Tests in 4.33.1
+
+- `tests/test_marleyspoon.py`: het recept uit een receptpagina van de Next.js-site in één verzoek zonder token; een lange tekst in een eigen rij, `$undefined` en `$$`; alleen het recept met deze sleutel telt, en een kapotte pagina geeft de nette melding.
+- `tests/test_reported_bugs.py`: melding #350 van 29 november 2026, met de oude vorm van de pagina ernaast.
+
 ## v4.33.0
 
 *English summary: The AH offers are complete again. Around 05:00, when the nightly run fetches the offers, AH returned the bonus without product details (no name, brand, size or photo). The app read that as an empty bonus and fell back on thirty searches for food, which replaced the full list of over 3,100 products with about 480 and left out household and drugstore products. Such a bonus now counts as not ready yet: the previous list stays and the daily task tries AH again about every hour, up to six hours later. The daily run now falls at a different time every day, between 07:30 and 09:00 by default, instead of exactly at 05:00. A promotion with tiers shows its highest discount.*
