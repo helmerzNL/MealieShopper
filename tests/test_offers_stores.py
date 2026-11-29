@@ -706,7 +706,10 @@ class ScheduleTest(TempDataDirTest, unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(offers_schedule, "_local_now", return_value=datetime(2026, 10, 24, 12, 0).astimezone()):
             await offers_schedule.sync_now()
         status = await offers_schedule.status()
-        self.assertEqual((status["lastTrigger"], status["lastResult"]["stores"]["ah"]["count"], status["window"]), ("manual", 1, {"from": "05:00", "until": "05:00"}))
+        self.assertEqual(
+            (status["lastTrigger"], status["lastResult"]["stores"]["ah"]["count"], status["window"]),
+            ("manual", 1, {"from": "05:00", "until": "05:00"}),
+        )
         self.assertTrue(status["enabled"] and status["nextRun"])
         await offers_schedule.run_if_due(datetime(2026, 10, 25, 6, 0).astimezone())
         self.assertEqual((await offers_schedule.status())["lastTrigger"], "scheduled")
