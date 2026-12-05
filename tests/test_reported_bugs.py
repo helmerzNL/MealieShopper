@@ -5,6 +5,7 @@ kan door de echte routes (`/api/offers`, `/api/prices/history`, `/healthz`) en d
 nieuwe versie die het gedrag terugdraait hier rood wordt. Een nieuwe melding krijgt hier een nieuwe test.
 """
 
+import gc
 import gzip
 import inspect
 import io
@@ -16,6 +17,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+import weakref
 import zipfile
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
@@ -70,6 +72,38 @@ from mealieshopper.app import create_app
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 TODAY: str = date.today().isoformat()
+
+
+class TestHeapIsolationTest(unittest.TestCase):
+    """2026-12-05: promotie-PR #358 faalt door GC van eerdere testapps tijdens een volgende aanvraag."""
+
+    def test_finished_test_cycles_are_collected_without_disabling_gc(self):
+        from conftest import collect_finished_test_cycles
+
+        class Cycle:
+            def __init__(self):
+                self.self_reference = self
+
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            previous = Cycle()
+            previous_ref = weakref.ref(previous)
+            current = Cycle()
+            current_ref = weakref.ref(current)
+            del previous
+            self.assertIsNotNone(previous_ref())
+            if enabled:
+                gc.enable()
+            collect_finished_test_cycles.__wrapped__()
+            self.assertIsNone(previous_ref())
+            self.assertIs(current_ref(), current)
+            self.assertEqual(gc.isenabled(), enabled)
+        finally:
+            if enabled:
+                gc.enable()
+            else:
+                gc.disable()
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is niet geinstalleerd")

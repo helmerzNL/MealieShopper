@@ -2,6 +2,16 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.4
+
+*English summary: Promotion CI now collects dead cycles from previous test apps before the next test starts its event loop. The offers-sync volume test uses the same startup GC freeze as production and the existing nightly tests, then unfreezes after shutdown. Automatic garbage collection remains enabled during requests; the 250 ms ordinary-CI and 100 ms volume limits are unchanged. No application or authentication behavior changes.*
+
+### Opgelost in 4.33.4
+
+- **Testapps van eerdere tests worden vooraf opgeruimd.** Bij de promotie in [#358](https://github.com/helmerzNL/MealieShopper/pull/358) vielen volle GC-rondes tijdens een receptaanvraag en het lezen van een back-up. De suite maakt duizenden apps en mocks in een proces, anders dan productie. Een synchrone fixture ruimt hun dode cycli op voordat de volgende test zijn event loop start; levende objecten blijven behouden en automatische GC blijft tijdens de test aan.
+- **De volumetest voor aanbiedingen synchroniseren start zoals productie.** De test gebruikt nu de bestaande `frozen_like_production`-opzet, net als de nachtelijke run: alleen de objecten van de start worden bevroren, voordat de synchronisatie begint, en na het afsluiten weer losgelaten. De bestaande inhoudscontroles, drie pogingen en grens van 100 ms blijven gelijk. Ook de grens van 250 ms voor gewone CI-tests is niet verhoogd.
+- Een regressietest bij de melding van 5 december 2026 bewaakt dat dode testcycli worden opgeruimd zonder levende objecten weg te halen of de GC uit te schakelen. Geen wijziging aan de app, OIDC of andere koppelingen.
+
 ## v4.33.3
 
 *English summary: The OIDC sign-in button sits in its own full-width block below local sign-in and passkeys, with the existing 16 px form spacing. The existing administrator setting for the button's provider name is reused; saved settings still override OIDC_PROVIDER_NAME, and the name is rendered as plain text. No authentication rules change.*

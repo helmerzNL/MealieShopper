@@ -1142,20 +1142,24 @@ async def test_imported_orders_do_not_stall_with_cold_name_memos(volume_client: 
 
 
 @pytest.mark.volume
-async def test_an_offers_sync_does_not_stall(volume_client: TestClientProtocol, volume_dir: Path, fake_stores: None) -> None:
+async def test_an_offers_sync_does_not_stall(volume_dir: Path, fake_stores: None, monkeypatch: pytest.MonkeyPatch) -> None:
     found: list[dict[str, Any]] = _store_offers(volume_dir / volume.DB_NAME, "ah")
     assert len(found) == volume.SIZES["offers_ah"]
     step: list[int] = [0]
+    app: Quart = create_app()
 
     async def sync_and_list() -> Any:
         step[0] += 1
         with mock.patch.dict(offers.FETCHERS, {"ah": _fetcher(_shifted(found, step[0]))}):
             synced: dict[str, Any] = await offers.sync("ah")
-        answer: Any = await _get(volume_client, "/api/offers?store=ah&week=2026-11-09")
+        answer: Any = await _get(client, "/api/offers?store=ah&week=2026-11-09")
         assert synced["total"] > 2000 and answer["syncedAt"] == synced["syncedAt"] and answer["offers"], step  # deze week
         return answer
 
-    await quiet(sync_and_list)
+    with frozen_like_production(monkeypatch):
+        async with app.test_app() as test_app:
+            client: TestClientProtocol = test_app.test_client()
+            await quiet(sync_and_list)
 
 
 def _price_index_page(request: httpx.Request) -> httpx.Response:
