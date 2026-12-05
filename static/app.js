@@ -360,9 +360,9 @@ function renderAuthState() {
     $("#login-form").hidden = !methods.password || mfaStep;
     $("#mfa-form").hidden = !mfaStep;
     $("#login-passkey-box").hidden = !methods.passkey || mfaStep;
-    $("#login-oidc").hidden = !methods.oidc || mfaStep;
+    $("#login-oidc-box").hidden = !methods.oidc || mfaStep;
     $("#login-oidc").textContent = t("oidc.login", { provider: auth.oidc?.providerName || "OIDC" });
-    $("#login-or").hidden = mfaStep || [methods.passkey, methods.password, methods.oidc].filter(Boolean).length < 2;
+    $("#login-or").hidden = mfaStep || !methods.password || !methods.passkey;
     $("#auth-title").textContent = mfaStep ? t("gate.title.mfa") : t("gate.title.login");
     $("#auth-description").textContent = mfaStep
       ? t("gate.desc.mfa")

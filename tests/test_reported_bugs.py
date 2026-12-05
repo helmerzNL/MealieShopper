@@ -28,6 +28,7 @@ import jsonschema
 import jwt
 import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
+import test_boot_js  # echte functies uit app.js in Node
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -69,6 +70,76 @@ from mealieshopper.app import create_app
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 TODAY: str = date.today().isoformat()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is niet geinstalleerd")
+class OidcLoginButtonTest(unittest.TestCase):
+    """2026-12-05: eigen OIDC-knopnaam en duidelijke afstand onder Inloggen/Passkey."""
+
+    def test_2026_12_05_oidc_block_preserves_names_and_local_login(self):
+        script = r"""
+const nodes = {};
+const $ = selector => nodes[selector] ||= {hidden: false, textContent: "", disabled: false};
+const state = {auth: {enabled: true, methods: {password: true, passkey: true, oidc: true}, oidc: {providerName: ""}}};
+let language = "nl";
+const dictionaries = {};
+const I18N = {add: (lang, values) => dictionaries[lang] = values};
+const t = (key, vars = {}) => (dictionaries[language][key] || key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? "");
+function webauthnUnavailableReason() { return ""; }
+function syncAppInert() {}
+"""
+        for language in ("nl", "en"):
+            path = json.dumps(str(ROOT / "static" / "i18n" / f"{language}.js"))
+            script += f"eval(require('fs').readFileSync({path}, 'utf8'));\n"
+        script += test_boot_js.function_source(test_boot_js.APP_JS, "renderAuthState")
+        script += """
+const results = [];
+for (language of ["nl", "en"]) {
+  for (const providerName of ["Authentik", "<img src=x onerror=alert(1)>", ""]) {
+    state.auth.oidc.providerName = providerName;
+    renderAuthState();
+    results.push($("#login-oidc").textContent);
+  }
+}
+state.auth.methods.oidc = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden]);
+state.auth.methods.oidc = true;
+state.loginTicket = "mfa-ticket";
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden, $("#mfa-form").hidden]);
+state.loginTicket = "";
+state.auth.methods.passkey = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden, $("#login-or").hidden]);
+state.auth.methods.password = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-or").hidden]);
+console.log(JSON.stringify(results));
+"""
+        results = test_boot_js.run_node(self, script)
+        self.assertEqual(
+            results,
+            [
+                "Inloggen via Authentik",
+                "Inloggen via <img src=x onerror=alert(1)>",
+                "Inloggen via OIDC",
+                "Sign in with Authentik",
+                "Sign in with <img src=x onerror=alert(1)>",
+                "Sign in with OIDC",
+                [True, False, False],
+                [True, True, True, False],
+                [False, False, True, True],
+                [False, True],
+            ],
+        )
+        template = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(
+            template,
+            r'<div class="auth-form" id="login-oidc-box" hidden>\s*'
+            r'<a class="button button--secondary" id="login-oidc" href="/api/auth/oidc/start">OIDC</a>\s*</div>',
+        )
+        self.assertLess(template.index('id="login-passkey-box"'), template.index('id="login-oidc-box"'))
 
 
 def days(n: int) -> str:

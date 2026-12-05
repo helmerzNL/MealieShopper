@@ -247,7 +247,7 @@ async def test_expired_flow_is_refused_before_exchange(owner, provider):
 async def test_link_requires_same_session_and_cannot_steal_an_identity(owner, app, provider, signing_key):
     query = await start(owner, link=True)
     await owner.post("/api/auth/logout")
-    await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})
+    assert (await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})).status_code == 200
     provider.post(ISSUER + "token").respond(200, json=issued_token(signing_key, query))
     assert "oidcError=session_changed" in (await callback(owner, query)).headers["Location"]
     await link_identity(owner, provider, signing_key)
@@ -308,6 +308,24 @@ async def test_config_changes_invalidate_flows_and_environment_is_only_fallback(
     response = await owner.put("/api/server-settings/oidc", json={"resetToEnv": True})
     assert response.status_code == 200
     assert (await oidc.config()).clientId == "env-client"
+
+
+async def test_owner_button_name_reaches_anonymous_login_and_environment_remains_fallback(owner, monkeypatch):
+    monkeypatch.setenv("OIDC_PROVIDER_NAME", "Environment name")
+    response = await owner.put("/api/server-settings/oidc", json={"providerName": "Mijn Authentik"})
+    assert response.status_code == 200
+    assert (await response.get_json())["providerName"] == "Mijn Authentik"
+    await owner.post("/api/auth/logout")
+    status = await (await owner.get("/api/auth/status")).get_json()
+    assert status["oidc"]["providerName"] == "Mijn Authentik"
+    assert status["methods"]["oidc"] and status["methods"]["password"]
+    await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})
+    monkeypatch.setenv("OIDC_ENABLED", "false")
+    response = await owner.put("/api/server-settings/oidc", json={"resetToEnv": True})
+    assert response.status_code == 200
+    assert (await response.get_json())["providerName"] == "Environment name"
+    monkeypatch.delenv("OIDC_PROVIDER_NAME")
+    assert (await oidc.config()).providerName == "OIDC"
 
 
 async def test_invalid_metadata_and_urls_do_not_change_config_or_follow_redirects(owner, provider):
