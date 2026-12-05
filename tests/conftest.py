@@ -1,5 +1,6 @@
 """Gedeelde pytest-fixtures voor de tests van MealieShopper."""
 
+import gc
 import ipaddress
 import os
 import shutil
@@ -135,6 +136,16 @@ def no_network_attempts(network_guard: None) -> Iterator[None]:
         _network_attempts.clear()
     if tried:
         pytest.fail(f"Test probeert het netwerk te bereiken: {', '.join(sorted(set(tried)))}")
+
+
+@pytest.fixture(autouse=True)
+def collect_finished_test_cycles() -> None:
+    """Ruimt dode cycli van eerdere apps en mocks op voordat de volgende test een event loop start.
+
+    De suite maakt duizenden apps in een proces, anders dan productie. Hun achtergebleven cycli mogen geen volle
+    GC-ronde veroorzaken tijdens een aanvraag van de volgende test. Automatische GC blijft tijdens de test aan.
+    """
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)
