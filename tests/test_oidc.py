@@ -247,7 +247,7 @@ async def test_expired_flow_is_refused_before_exchange(owner, provider):
 async def test_link_requires_same_session_and_cannot_steal_an_identity(owner, app, provider, signing_key):
     query = await start(owner, link=True)
     await owner.post("/api/auth/logout")
-    assert (await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})).status_code == 200
+    await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})
     provider.post(ISSUER + "token").respond(200, json=issued_token(signing_key, query))
     assert "oidcError=session_changed" in (await callback(owner, query)).headers["Location"]
     await link_identity(owner, provider, signing_key)
@@ -319,7 +319,7 @@ async def test_owner_button_name_reaches_anonymous_login_and_environment_remains
     status = await (await owner.get("/api/auth/status")).get_json()
     assert status["oidc"]["providerName"] == "Mijn Authentik"
     assert status["methods"]["oidc"] and status["methods"]["password"]
-    await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})
+    assert (await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})).status_code == 200
     monkeypatch.setenv("OIDC_ENABLED", "false")
     response = await owner.put("/api/server-settings/oidc", json={"resetToEnv": True})
     assert response.status_code == 200
