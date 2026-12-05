@@ -602,6 +602,8 @@ class JsonBodyTest(AppTestCase):
         "/api/price-archive/uploads/<token>": 404,
         "/api/price-archive/uploads/<token>/stage": 404,
         "/api/auth/logout": 200,  # leest alleen de cookie (om de sessie in te trekken), geen body
+        "/api/auth/oidc/link": 403,  # vereist eerst een echte gebruikerssessie en de OIDC-actieheader
+        "/api/server-settings/oidc": 403,  # blijft eigenaar-only, ook als algemene authenticatie uit staat
         "/api/price-archive/export": 200,  # leest alleen queryparameters
         "/api/picnic/explore": 200,  # leest alleen queryparameters
         "/mcp": 404,  # JSON-RPC, en zonder OAuth-instelling niet beschikbaar

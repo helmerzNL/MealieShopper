@@ -2,6 +2,24 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.2
+
+*English summary: Optional OIDC sign-in for Pocket ID, Authentik and Keycloak. The administrator configures the provider, encrypted write-only client secret, callback URL and optional required group under Settings > Users. Existing users link their own identity under Profile > Security after logging in locally; OIDC never creates accounts or grants administrator rights. Passwords and passkeys remain available for recovery. Based on DiscVault's Authorization Code + PKCE flow, with single-use browser-bound transactions and verified ID tokens.*
+
+### Nieuw in 4.33.2
+
+Issue: [#353](https://github.com/helmerzNL/MealieShopper/issues/353).
+
+- **Inloggen via OIDC**, naast het bestaande wachtwoord en passkeys. De beheerder stelt de provider in onder **Instellingen > Gebruikers**: issuer-URL, client-ID, client secret, naam op de inlogknop, publiek adres en eventueel een vereiste groep met een eigen claimnaam. De app controleert de discovery bij het inschakelen en bewaart het secret versleuteld zonder het terug te geven. `OIDC_*` in de omgeving blijft een beginwaarde; opgeslagen UI-instellingen gaan voor.
+- **Alleen bestaande, zelf gekoppelde accounts.** Elke gebruiker koppelt de eigen identiteit onder **Profiel > Beveiliging** na lokaal inloggen. Er is geen automatische registratie, koppeling op e-mailadres of toekenning van beheerdersrechten. De lokale rol blijft gelijk. Ontkoppelen, een account herstellen en verwijderen ruimen de koppeling en lopende pogingen op; lokaal wachtwoord/passkey blijft noodtoegang.
+- **De flow volgt DiscVault:** Authorization Code met PKCE S256, state, nonce, een HttpOnly browsercookie en een eenmalige databasepoging van vijf minuten. Authlib en joserfc controleren de handtekening, issuer, audience, vervaltijd, nonce, `azp` en waar aanwezig `at_hash`. Alleen asymmetrische handtekeningen en HTTPS zijn toegestaan (HTTP uitsluitend op loopback voor ontwikkeling). Een gewijzigde configuratie maakt lopende pogingen ongeldig. Providerfouten bevatten geen tokens of secrets.
+- OIDC-configuratie, identiteiten en lopende pogingen blijven buiten de in-app-back-up, net als andere app-inloggegevens. README, handleiding en voorbeeldomgeving zijn in beide talen bijgewerkt; herbruikbare richtlijnen en de projectkeuze staan in App-Guidance.
+
+### Tests in 4.33.2
+
+- `tests/test_oidc.py`: koppelen en herhaald inloggen, lokale rollen, geen registratie of e-mailkoppeling, PKCE, browserbinding, hergebruik, verlopen pogingen, sessiewijzigingen, ongeldige ID-tokens, groepscontrole, eigenaarinstellingen, secretopslag en lokale noodtoegang.
+- `tests/test_backup.py`: de nieuwe tabellen en OIDC-instellingen horen niet in de in-app-back-up.
+
 ## v4.33.1
 
 *English summary: Marley Spoon recipes open and import again. Marley Spoon moved its site to Next.js: the recipe page no longer has the visitor token (`gon.api_token`) the app used to ask the API for the recipe, so every recipe ended in "Marley Spoon returned the recipe in an unknown format". The new page carries the recipe itself in its page data (`self.__next_f`), with the same fields as before; the app now reads it from there, in one request and without a token. Only the recipe with the requested slug or number counts. A page in the old shape still goes through the token. The cooking time now comes from the text on the page (`40-50 minutes` becomes 50). The menu was not affected.*

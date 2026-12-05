@@ -25,6 +25,7 @@ SOURCES = {
     "categories.js": (STATIC / "categories.js").read_text(encoding="utf-8"),
     "onboarding.js": (STATIC / "onboarding.js").read_text(encoding="utf-8"),
     "users.js": (STATIC / "users.js").read_text(encoding="utf-8"),
+    "oidc.js": (STATIC / "oidc.js").read_text(encoding="utf-8"),
     "ai.js": (STATIC / "ai.js").read_text(encoding="utf-8"),
     "orders.js": (STATIC / "orders.js").read_text(encoding="utf-8"),
     "purchase_views.js": (STATIC / "purchase_views.js").read_text(encoding="utf-8"),

@@ -402,6 +402,31 @@ CREATE TABLE IF NOT EXISTS invites (
 
 CREATE INDEX IF NOT EXISTS passkey_credentials_user ON passkey_credentials (user_id);
 CREATE INDEX IF NOT EXISTS mfa_recovery_codes_user ON mfa_recovery_codes (user_id);
+
+CREATE TABLE IF NOT EXISTS oidc_identities (
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (issuer, subject),
+  UNIQUE (user_id, issuer),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS oidc_flows (
+  state_hash TEXT PRIMARY KEY,
+  nonce_hash TEXT NOT NULL,
+  binding_hash TEXT NOT NULL,
+  verifier TEXT NOT NULL,
+  config_hash TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('login', 'link')),
+  user_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  epoch INTEGER NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oidc_flows_expires ON oidc_flows (expires_at);
+CREATE INDEX IF NOT EXISTS oidc_flows_user ON oidc_flows (user_id);
 """
 
 
@@ -516,8 +541,8 @@ async def recovery_codes_left(user_id: str | None = None) -> int:
 
 
 async def credentials_exist() -> bool:
-    """Is er al een manier om in te loggen (passkey of wachtwoord)?"""
-    return await passkey_count() > 0 or await password_configured()
+    """Ook een uitgezette OIDC-provider mag een bestaande installatie niet terug naar eerste installatie brengen."""
+    return await passkey_count() > 0 or await password_configured() or await _count("oidc_identities", None) > 0
 
 
 # Instellingen zonder geheim (keuzes, vlaggen): onversleuteld in app_settings.
@@ -915,15 +940,20 @@ def register_routes(app: Quart) -> None:
 
     @app.get("/api/auth/status")
     async def auth_status():
+        from . import oidc
+
         user = await current_user()
         configured = await credentials_exist()
         required = await auth_required()
+        oidc_status = await oidc.public_status()
         payload = {
             "enabled": required,
             "envEnabled": auth_enabled(),
             "configured": configured,
             "credentialCount": await passkey_count(),
-            "methods": {"passkey": await passkey_count() > 0, "password": await password_configured()},
+            "methods": {"passkey": await passkey_count() > 0, "password": await password_configured(), "oidc": oidc_status["enabled"]},
+            "oidc": oidc_status,
+            "oidcFeedback": oidc.error_message(request.args["oidcError"]) if request.args.get("oidcError") in oidc.ERRORS else "",
             "setupRequired": required and not configured,
             "authenticated": bool(user),
             "username": user["username"] if user else None,
@@ -939,6 +969,7 @@ def register_routes(app: Quart) -> None:
             payload["passwordConfigured"] = await password_configured(uid)
             payload["mfaEnabled"] = await mfa_enabled(uid)
             payload["recoveryCodesLeft"] = await recovery_codes_left(uid)
+            payload["oidcIdentities"] = await oidc.identities(uid)
             from . import profile  # late import: profile gebruikt dit module
 
             payload.update(await profile.get(uid))

@@ -412,12 +412,13 @@ class ProfileMarkupTest(AppTestCase):
         self.assertIn('item.dataset.userAction === "about"', self.js)
         self.assertIn('showPanel("about")', self.js)
 
-    def test_security_has_one_password_block_with_two_step_inside_and_a_passkey_block(self):
+    def test_security_has_password_with_two_step_passkeys_and_oidc_blocks(self):
         security = self.html[self.html.index('<div id="profile-security"') : self.html.index('<div id="profile-ai"')]
-        self.assertEqual(security.count('class="box'), 2, "wachtwoord (met tweestapsverificatie) en passkeys")
+        self.assertEqual(security.count('class="box'), 3, "wachtwoord (met tweestapsverificatie), passkeys en OIDC")
         password = security[security.index('id="security-password-box"') : security.index('id="credentials-list"')]
         self.assertIn('id="mfa-panel"', password)
         self.assertIn('id="credentials-list"', security)
+        self.assertIn('id="oidc-profile-box"', security)
 
     def test_settings_holds_link_users_audit_and_updates_and_appearance_for_everyone(self):
         import re

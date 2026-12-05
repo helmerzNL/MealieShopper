@@ -140,7 +140,7 @@ class StatusTest(AuthPasswordTestCase):
         self.assertTrue(status["enabled"])
         self.assertTrue(status["setupRequired"])
         self.assertFalse(status["authenticated"])
-        self.assertEqual(status["methods"], {"passkey": False, "password": False})
+        self.assertEqual(status["methods"], {"passkey": False, "password": False, "oidc": False})
         self.assertNotIn("mfaEnabled", status, "zonder sessie geen details")
         self.assertEqual((await self.client.get("/api/mealplan?start=a&end=b")).status_code, 401)
 
