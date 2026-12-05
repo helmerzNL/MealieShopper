@@ -76,7 +76,7 @@ Een weekmenu plannen in Mealie is fijn, maar daarna begint het overtypen: elk in
 - **Calorieën en voedingswaarden**: de kcal per persoon en een tabel met eiwit, vet, koolhydraten, suikers, vezels en zout bij een recept en een geplande maaltijd, met het totaal voor de porties die je plant en een dagtotaal per persoon in het weekmenu. Kies bij het inplannen het aantal porties (4 wordt 2) en zoek op een minimum en maximum per persoon (bijvoorbeeld minstens 30 g eiwit, hooguit 1,5 g zout), ook via je AI-assistent; ook je bewaarde AH-recepten tonen hun voedingswaarden.
 - **Je winkels op één plek**: je mandje, lijstjes, bewaarde recepten, favorieten, bestellingen en AH-kassabonnen, in een eigen kopie die je doorzoekt ("wanneer kocht ik voor het laatst koffie?"), ook als de winkel even niet meewerkt. Een product op een bon dat de app niet herkent, koppel je zelf aan een product van de winkel; daarna herkent hij het wel.
 - **AI-assistenten**: een MCP-server, zodat Claude, ChatGPT of Copilot je weekmenu, recepten en lijstjes kan bekijken, een maaltijd kan plannen en een recept in Mealie kan importeren; inloggen met OAuth, met je eigen account.
-- **Voor het hele huishouden**: inloggen met een passkey, of met een wachtwoord en tweestapsverificatie; huisgenoten nodig je uit met een link, en alleen de beheerder koppelt Mealie en de winkels. Iedereen kiest zelf een voorkeurssupermarkt, waarmee Aanbiedingen en Winkels openen.
+- **Voor het hele huishouden**: inloggen met een passkey, een wachtwoord met optionele tweestapsverificatie, of je eigen OIDC-provider zoals Pocket ID, Authentik of Keycloak. De beheerder stelt OIDC in via de interface; bestaande gebruikers koppelen hun eigen account. Huisgenoten nodig je uit met een link, en alleen de beheerder koppelt Mealie en de winkels. Iedereen kiest zelf een voorkeurssupermarkt, waarmee Aanbiedingen en Winkels openen.
 - **Een app op je telefoon**: installeer MealieShopper als app (PWA), in het Nederlands of Engels en in een licht of donker thema, met je eigen accentkleur; elk scherm heeft een eigen adres.
 - **Jij houdt de regie**: alles draait in je eigen container, en je gegevens staan in één map op je eigen server.
 
@@ -162,7 +162,7 @@ Alles is optioneel. `MEALIESHOPPER_TAG` zet je in `.env` naast `docker-compose.y
 | `MEALIESHOPPER_TAG` | ❌ | `latest` | Welke build er draait: `latest` (stabiel) of `beta`. Zet hem in `.env` naast `docker-compose.yml`: de compose-file haalt daarmee de juiste image op (`:latest` of `:beta`) en geeft dezelfde waarde aan de app, die bij een beta-build een **beta**-badge naast het woordmerk toont (en bij Over). Zie [Stabiel en beta](#stabiel-en-beta). |
 | `MEALIESHOPPER_DATA_DIR` | ❌ | `/data` in de image, lokaal `./data` | Map voor de database en `secret.key`. |
 | `MEALIESHOPPER_AUTH_SECRET` (of `JWT_SECRET`) | ❌ | `secret.key` | Eigen geheim voor sessies en versleuteling. Zonder deze waarde maakt de app `secret.key` in de data-map; zie *Het geheim* hieronder. |
-| `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | door de app herkend | Het publieke adres (voor de voorbeeldafbeelding, uitnodigingslinks en de AI-koppeling). Een adres dat de beheerder bij Profiel, AI-apps invult gaat voor. |
+| `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | door de app herkend | Het publieke adres voor de voorbeeldafbeelding, uitnodigingslinks, de AI-koppeling en de OIDC-callback. Voor OIDC moet je dit expliciet instellen. Een adres dat de beheerder bij Profiel, AI-apps of bij de OIDC-instellingen invult gaat voor. |
 | `RP_ID`, `RP_ORIGINS` (of `RP_ORIGIN`), `RP_NAME` | ❌ | - | Alleen voor passkeys, met een domeinnaam en HTTPS. |
 | `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | ❌ | uit, tenzij providergegevens zijn ingevuld | Optioneel inloggen via OIDC. Ook via de beheerder-UI bij Instellingen > Gebruikers in te stellen; de UI gaat voor. Een publiek HTTPS-adres moet expliciet zijn ingesteld. Bestaande gebruikers koppelen zichzelf bij Profiel > Beveiliging; zie [OIDC](docs/handleiding.md#inloggen-via-oidc). |
 | `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM`, `OIDC_REQUIRED_GROUP` | ❌ | `OIDC`, `groups`, leeg | Naam op de inlogknop en optioneel een vereiste groepsnaam in het gecontroleerde ID-token. |
@@ -195,7 +195,16 @@ Alles is optioneel. `MEALIESHOPPER_TAG` zet je in `.env` naast `docker-compose.y
 | `PORT` | ❌ | `8000` | Poort bij `python run.py`. |
 | `MEALIESHOPPER_VERSION`, `MEALIESHOPPER_COMMIT` | ❌ | uit de build | Overschrijven het versienummer en de commit die bij Over staan. |
 
-In de Home Assistant-add-on stel je deze in op het tabblad **Configuratie**; `docker-entrypoint.py` zet ze bij het starten van de container om in de variabelen hierboven.
+In de Home Assistant-add-on stel je de beschikbare add-onopties in op het tabblad **Configuratie**; `docker-entrypoint.py` zet ze bij het starten van de container om in omgevingsvariabelen. OIDC stel je ook daar in via de MealieShopper-interface, niet via nieuwe add-onopties.
+
+**OIDC instellen (Pocket ID, Authentik of Keycloak).** Hiervoor hoef je geen `.env`-bestand te wijzigen:
+
+1. Log lokaal in als beheerder en open **Instellingen > Gebruikers > Inloggen via OIDC**.
+2. Vul je publieke HTTPS-adres in, bijvoorbeeld `https://mealieshopper.example.com`. Maak bij je provider een vertrouwelijke client met Authorization Code en PKCE S256 en registreer exact `https://mealieshopper.example.com/api/auth/oidc/callback` als redirect-URL.
+3. Vul de issuer-URL, het client-ID en de client secret van die client in. Kies de naam op de inlogknop, eventueel de vereiste groep, zet **OIDC-login aan** en kies **Opslaan**.
+4. Koppel eerst je eigen account via **Profiel > Beveiliging > Mijn OIDC-account koppelen** en test daarna het inloggen in een privatievenster. Elke huisgenoot koppelt op dezelfde manier een bestaand lokaal account; OIDC maakt geen accounts of beheerders aan.
+
+Bewaar een lokaal wachtwoord of passkey voor noodtoegang. Via de UI opgeslagen OIDC-instellingen gaan voor de `OIDC_*`-omgevingsvariabelen; **Omgevingsinstellingen gebruiken** verwijdert die override. Het [stappenplan in de handleiding](docs/handleiding.md#inloggen-via-oidc) bevat een Pocket ID-voorbeeld, alle velden, een omgevingsvoorbeeld en oplossingen voor configuratiefouten.
 
 **Het geheim.** Zonder `MEALIESHOPPER_AUTH_SECRET` maakt de app bij de eerste start zelf een willekeurig geheim en bewaart dat in de data-map (`secret.key`, alleen leesbaar voor de eigenaar). Daaruit volgen twee aparte sleutels: een voor de sessies en een voor de versleuteling van je opgeslagen koppelingen en het MFA-geheim. Zet je zelf `MEALIESHOPPER_AUTH_SECRET`, dan staat de sleutel niet op schijf naast de database; gebruik dan een lange, vaste, willekeurige waarde (`openssl rand -hex 32`) en verander hem niet achteraf.
 
@@ -376,7 +385,7 @@ De app luistert op `http://localhost:8000`. Zie [`.env.local.example`](.env.loca
 - Je koppelingen met Mealie en de supermarkten staan versleuteld in de database. Wachtwoorden van de winkels en je afleveradres bewaart MealieShopper niet.
 - De melding van een kooktimer gaat via de push-dienst van je browser (Google, Apple, Mozilla of Microsoft), versleuteld: die ziet alleen dat er een bericht is. Zie de [handleiding](docs/handleiding.md#koken-met-een-recept).
 - Een AI-assistent die je zelf koppelt (MCP), leest alleen in jouw naam en met jouw rechten.
-- Inloggen gaat met een passkey, of met een wachtwoord (scrypt, minstens 10 tekens) en optionele tweestapsverificatie; na 5 mislukte pogingen per IP-adres is inloggen 15 minuten geblokkeerd. Alles over inloggen, gebruikers en de AI-koppeling staat in de [handleiding](docs/handleiding.md#beveiliging).
+- Inloggen gaat met een passkey, een wachtwoord (scrypt, minstens 10 tekens) met optionele tweestapsverificatie, of een expliciet gekoppeld OIDC-account. Bij lokaal inloggen geldt na 5 mislukte pogingen per IP-adres een blokkade van 15 minuten. OIDC verandert geen lokale rollen en koppelt nooit automatisch op e-mailadres. Alles over inloggen, gebruikers en de AI-koppeling staat in de [handleiding](docs/handleiding.md#beveiliging); OIDC instellen staat onder [Inloggen via OIDC](docs/handleiding.md#inloggen-via-oidc).
 - Zolang er nog geen inlogmethode is ingesteld, kan wie het adres als eerste opent de installatie claimen. Doe de eerste start op een netwerk dat je vertrouwt, of meteen nadat de container draait.
 - Het IP-adres voor de blokkade na mislukte pogingen komt uit `X-Forwarded-For` van je reverse proxy (één stap). Zet MealieShopper dus niet rechtstreeks op internet, maar achter een proxy die dat veld zelf instelt.
 - Passkeys vragen een domeinnaam en HTTPS. Zet dan `RP_ID` (alleen de hostnaam) en `RP_ORIGINS` (het volledige adres), zie [`.env.unraid.example`](.env.unraid.example).

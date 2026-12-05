@@ -12,6 +12,7 @@ Alles wat MealieShopper kan, scherm voor scherm. Installeren, instellen, beheren
 - [Gebruik](#gebruik)
 - [Mealie en supermarkten koppelen](#mealie-en-supermarkten-koppelen)
 - [Beveiliging](#beveiliging)
+- [Inloggen via OIDC instellen](#inloggen-via-oidc)
 - [Gebruikers en uitnodigen](#gebruikers-en-uitnodigen)
 - [AI-assistenten (MCP)](#ai-assistenten-mcp)
 - [Auditlog](#auditlog)
@@ -43,7 +44,7 @@ Alles wat MealieShopper kan, scherm voor scherm. Installeren, instellen, beheren
 - **Donker en licht, in je eigen kleur.** In het menu onder je naam (op een telefoon: **Meer**) wissel je tussen licht en donker; zonder keuze volgt de app je apparaat. Onder **Instellingen, Voorkeuren** kiest iedere gebruiker zelf het thema, een groene of donkergrijze achtergrond voor het donkere thema en een accentkleur.
 - **Elk scherm een eigen adres.** Recepten staan op `/recipes`, het mandje op `/cart`, de prijsgeschiedenis op `/offers/history`, een bestelling op `/stores/ah/orders/<nummer>` en een kassabon op `/stores/ah/receipts/<nummer>`. Herladen, een bladwijzer en terug en vooruit in de browser werken dus zoals je verwacht. Het menu en de tabs zijn gewone links: met Ctrl+klik (Cmd+klik op een Mac) of de middelste muisknop open je een scherm in een nieuw tabblad. Waar het kan, linken de schermen naar elkaar: een aanbieding naar de prijsgeschiedenis van dat product, een aankoop in de prijsgeschiedenis naar de bestelling of kassabon, en een product in een bestelling of op een kassabon terug naar zijn prijsgeschiedenis.
 - **Een app op je telefoon.** Installeer MealieShopper als app (PWA). Op een telefoon krijg je een glazen menubalk onderaan, zoals een echte app. Vanaf een venster van 860 pixels breed staat het menu links, met onder het onderdeel dat open is zijn tabbladen (zoals *Bestellingen* onder **Winkels**), en kun je het inklappen tot alleen de pictogrammen; de tabbladen staan dan weer boven de pagina. Op een telefoon staan de tabbladen van een onderdeel op één regel die je opzij veegt. Loopt die regel door, dan vervaagt de rand aan de kant waar meer staat. In de geïnstalleerde app zoom je niet met twee vingers en blijft de titelbalk bovenaan staan, ook als je naar beneden sleept; de pagina opnieuw laden doe je daar met **Vernieuwen** in het menu **Meer**. Houd het icoon van de app ingedrukt voor de snelkoppelingen naar **Weekmenu**, **Aanbiedingen** en **Mandje**. De balk onderaan ziet eruit zoals bij de andere apps op je telefoon: zwevend glas op een iPhone, de balk van Android op een Android-toestel; onder **Instellingen, Voorkeuren** kies je zelf.
-- **Veilig inloggen.** Een passkey (met een domeinnaam en HTTPS), of een gebruikersnaam en wachtwoord met optionele tweestapsverificatie.
+- **Veilig inloggen.** Een passkey (met een domeinnaam en HTTPS), een gebruikersnaam en wachtwoord met optionele tweestapsverificatie, of een gekoppeld account bij je eigen OIDC-provider. De beheerder stelt dat in via de interface; zie [Inloggen via OIDC](#inloggen-via-oidc).
 - **Meerdere gebruikers.** Jij bent de beheerder en nodigt huisgenoten uit met een link. Zij gebruiken de basisfuncties; alleen jij koppelt Mealie en de supermarkten en beheert de gebruikers.
 - **AI-assistenten.** Een MCP-server, zodat je Claude, ChatGPT of Copilot je weekmenu, recepten en lijstjes kunt laten bekijken, een maaltijd kunt laten plannen en een recept in Mealie kunt laten importeren. Inloggen met OAuth, met je eigen account.
 - **Nederlands en Engels.** Wissel in het menu onder je naam of bij **Instellingen, Voorkeuren**; de app onthoudt je keuze.
@@ -779,24 +780,84 @@ Hoe het geheim voor de sessies en de versleuteling werkt, staat in de README ond
 
 ### Inloggen via OIDC
 
-OIDC is een extra inlogoptie voor bijvoorbeeld **Pocket ID**, **Authentik** of **Keycloak**. MealieShopper volgt de flow uit DiscVault, met Authlib, PKCE S256, een gecontroleerd ID-token en een eenmalige poging die aan je browser vastzit en na vijf minuten verloopt. OIDC staat standaard uit.
+OIDC laat bestaande gebruikers inloggen via bijvoorbeeld **Pocket ID**, **Authentik** of **Keycloak**. Het is optioneel en staat standaard uit. De beheerder kan alles via de interface instellen, ook in de Home Assistant-add-on; aanpassen van een `.env`-bestand is niet nodig.
 
-1. Log als beheerder lokaal in met je bestaande wachtwoord of passkey. Ga naar **Instellingen > Gebruikers > Inloggen via OIDC**.
-2. Maak bij je provider een vertrouwelijke OIDC-client met Authorization Code en PKCE S256. Vul in MealieShopper de **issuer-URL**, **client-ID**, **client secret** en de **naam op de inlogknop** in. Gebruik de issuer uit de provider, niet de authorize-URL.
-3. Vul het **publieke adres van MealieShopper** in, bijvoorbeeld `https://mealieshopper.example.com`. De app toont de bijbehorende **callback-URL**: `https://mealieshopper.example.com/api/auth/oidc/callback`. Registreer die exact bij de provider. Dit adres is dezelfde serverinstelling als onder Profiel > AI-apps. Een automatisch herkende host is voor OIDC niet genoeg; zo bepaalt een binnenkomende Host-header nooit je productiecallback.
-4. Optioneel: kies een **vereiste groep** en **groepsclaim** (standaard `groups`). De provider moet deze claim als lijst van strings in het **ID-token** opnemen, bijvoorbeeld `["household"]`. De naam moet exact overeenkomen; ontbrekende of ongeldige groepen weigeren de toegang. Claims uit een los access-token of userinfo-antwoord tellen niet.
-5. Zet **OIDC-login aan** en kies **Opslaan**. De app controleert eerst de discovery. De secret is versleuteld opgeslagen en wordt nooit teruggegeven: leeg laten behoudt hem, de expliciete verwijderoptie wist hem alleen als OIDC uit staat.
-6. Elke bestaande gebruiker (ook de beheerder) logt eerst lokaal in en kiest **Profiel > Beveiliging > Mijn OIDC-account koppelen**. Na de bevestiging bij de provider verschijnt de koppeling. Daarna staat op de inlogpagina **Inloggen via Pocket ID** (of jouw providernaam).
+#### Wat je vooraf nodig hebt
+
+Een bestaand beheerdersaccount met lokaal wachtwoord of passkey, toegang tot het beheer van je OIDC-provider en een vast HTTPS-adres voor MealieShopper. Laat algemeen inloggen aan staan (`PASSKEY_AUTH_ENABLED` mag niet `false` zijn). Bewaar je lokale inlogmethode als noodtoegang en blijf ingelogd terwijl je OIDC instelt.
+
+De browser moet de provider en MealieShopper kunnen openen. Ook de MealieShopper-server moet de discovery-, token- en sleuteladressen van de provider kunnen bereiken met een geldig certificaat. HTTP mag alleen op loopback (`localhost`, `127.0.0.1`, `::1`) voor ontwikkeling. Een eigen CA stel je in met de bestaande `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`-opties; zet TLS-controle niet uit.
+
+#### De provider en MealieShopper instellen
+
+1. Log lokaal in als beheerder en open **Instellingen > Gebruikers > Inloggen via OIDC**.
+2. Vul het **publieke adres van MealieShopper** in, bijvoorbeeld `https://mealieshopper.example.com`, zonder callbackpad. Kopieer de getoonde **Callback-URL bij de provider**: `https://mealieshopper.example.com/api/auth/oidc/callback`.
+3. Maak bij de provider een client voor MealieShopper. Kies een **vertrouwelijke webclient** (confidential), **Authorization Code**, **PKCE S256** en de scopes `openid profile email`. Gebruik voor de ID-tokenhandtekening bijvoorbeeld **RS256** of **ES256**; HS256 en ongetekende tokens worden geweigerd. Registreer de gekopieerde callback exact als redirect-URL: hetzelfde protocol, domein, eventuele poort en pad, zonder extra slash aan het einde.
+4. Kopieer de **issuer-URL**, **client-ID** en **client secret** van de provider naar MealieShopper. De issuer is de waarde `issuer` uit het discovery-document, niet de authorize-, token- of discovery-URL zelf. Voor Authentik of Keycloak kan daar een applicatie- of realmpad bij horen: neem dat mee.
+5. Vul de **naam op de inlogknop** in, bijvoorbeeld `Pocket ID`. Laat **Vereiste groep** leeg als alle zelf gekoppelde accounts mogen inloggen, of stel de groepscontrole hieronder in.
+6. Zet **OIDC-login aan** en kies **Opslaan**. MealieShopper controleert de discovery voordat het de instellingen bewaart. Na opslaan is het secretveld weer leeg: de secret blijft versleuteld opgeslagen en wordt nooit opnieuw getoond. Leeg laten bij een volgende wijziging behoudt hem.
+7. Koppel je eigen account voordat je uitlogt: open **Profiel > Beveiliging** en kies **Mijn OIDC-account koppelen**. Log bij de provider in en rond de bevestiging af in dezelfde browser. Bij terugkomst staat de koppeling in je profiel. Test daarna in een nieuw privatievenster **Inloggen via Pocket ID** (of jouw providernaam); houd je oorspronkelijke beheerderssessie open.
+
+Het publieke adres is dezelfde serverinstelling als onder **Profiel > AI-apps**. Een automatisch herkende host is voor OIDC niet genoeg: vul dit adres in de UI in of zet `MEALIESHOPPER_PUBLIC_BASE_URL`. Verander je het domein, pas dan zowel dit adres als de redirect-URL bij de provider aan.
+
+#### Voorbeeld met Pocket ID
+
+Stel dat Pocket ID op `https://id.example.com` staat en MealieShopper op `https://mealieshopper.example.com`. Maak in Pocket ID een OIDC-client voor MealieShopper en gebruik de waarden die die client toont:
+
+| Veld in MealieShopper | Voorbeeld of wat je invult |
+|---|---|
+| OIDC-login aan | aanvinken nadat alle waarden zijn ingevuld |
+| Issuer-URL | `https://id.example.com`, mits dit de issuer is die Pocket ID opgeeft |
+| Client-ID | het client-ID van de nieuw gemaakte client |
+| Client secret | de secret van diezelfde client; niet je Pocket ID-wachtwoord |
+| Naam op de inlogknop | `Pocket ID` |
+| Groepsclaim | `groups` |
+| Vereiste groep | leeg, of bijvoorbeeld `household` als je groepscontrole instelt |
+| Publiek adres van MealieShopper | `https://mealieshopper.example.com` |
+| Callback-URL bij de provider | `https://mealieshopper.example.com/api/auth/oidc/callback`; exact overnemen in Pocket ID |
+
+#### Groepen en bestaande gebruikers
+
+Voor groepscontrole moet de provider de gekozen **Groepsclaim** (standaard `groups`) als lijst van strings in het **ID-token** opnemen, bijvoorbeeld `{"groups": ["household"]}`. Vul dan `household` in bij **Vereiste groep**. De vergelijking is hoofdlettergevoelig: `Household` is niet `household`. Ontbrekende of ongeldige groepen weigeren de login. Alleen een groep instellen bij de provider is niet genoeg: controleer ook dat de claim in het ID-token terechtkomt; een los access-token of userinfo-antwoord telt niet.
 
 Er worden **geen accounts automatisch aangemaakt**. Nodig nieuwe gebruikers eerst op de gewone manier uit. Alleen de combinatie issuer en subject (`sub`) telt; e-mailadres of gebruikersnaam koppelt nooit automatisch een account, en claims van de provider geven nooit beheerdersrechten. De lokale rol blijft behouden. Een identiteit kan maar bij één lokale gebruiker horen. **OIDC ontkoppelen** verwijdert alleen je eigen koppeling en vraagt een lokaal wachtwoord of passkey als noodtoegang. Een gebruikersreset of verwijdering wist ook de OIDC-koppelingen van die gebruiker.
 
-Je kunt dezelfde beginwaarden in de omgeving zetten: `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM` en `OIDC_REQUIRED_GROUP`. Zodra je de UI opslaat, gaat die volledige configuratie voor de omgeving, ook als je OIDC uitzet. **Omgevingsinstellingen gebruiken** verwijdert de UI-override en het opgeslagen secret. De Compose-container leest deze waarden uit `.env.unraid`; voor lokaal draaien uit je procesomgeving. Stel ook `MEALIESHOPPER_PUBLIC_BASE_URL` in, of vul het publieke adres in de UI in.
-
-HTTPS en certificaatcontrole blijven verplicht voor issuer, authorize-, token- en JWKS-adressen. HTTP mag alleen op loopback (`localhost`, `127.0.0.1`, `::1`) voor ontwikkeling. De backchannel volgt geen redirects. Een privéprovider met een eigen CA gebruikt de bestaande `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`-instellingen; TLS wordt nooit uitgezet.
-
-Een onbereikbare provider, ongeldige claim of gewijzigde configuratie geeft een melding zonder tokens of secrets. Begin opnieuw na vijf minuten of een configuratiewijziging; je lokale wachtwoord/passkey blijft werken, ook als OIDC uit staat. **OIDC-instellingen, secrets, identiteiten en lopende pogingen zitten niet in de in-app-back-up.** Een back-up van de hele data-map neemt ze wel mee, samen met `secret.key`; na herstellen op een nieuwe installatie stel je de provider in en koppel je de lokale gebruikers opnieuw.
-
 Groepscontrole gebeurt bij elke OIDC-login, niet bij elke aanvraag met een bestaande lokale sessie. Een groepswijziging of het uitzetten van de provider trekt bestaande app-sessies niet automatisch in.
+
+#### Instellen via omgevingsvariabelen
+
+Als alternatief voor de UI kun je deze beginwaarden instellen. Voor Docker Compose zet je ze in `.env.unraid`, niet in het `.env`-bestand voor de image-tag; voor lokaal draaien in de procesomgeving. Vervang de voorbeeldwaarden door die van jouw provider en registreer dezelfde callback als hierboven:
+
+```dotenv
+OIDC_ENABLED=true
+OIDC_ISSUER_URL=https://id.example.com
+OIDC_CLIENT_ID=client-id-uit-je-provider
+OIDC_CLIENT_SECRET=vervang-dit-door-je-eigen-client-secret
+OIDC_PROVIDER_NAME=Pocket ID
+OIDC_GROUP_CLAIM=groups
+OIDC_REQUIRED_GROUP=
+MEALIESHOPPER_PUBLIC_BASE_URL=https://mealieshopper.example.com
+```
+
+Na een wijziging van `.env.unraid` laat `docker compose up -d` de container met de nieuwe configuratie starten. Alleen de omgevingswaarden instellen koppelt nog geen gebruikers: doe dat via hun profiel. Bewaar bestanden met echte secrets buiten git.
+
+Zodra je de UI opslaat, gaat die **volledige configuratie voor de omgeving**, ook als je OIDC uitzet. Een gewijzigd `OIDC_*`-veld in de omgeving heeft dan geen effect. **Omgevingsinstellingen gebruiken** verwijdert na bevestiging de UI-override en het opgeslagen secret; de app gebruikt daarna weer de omgevingswaarden. Ongeldige omgevingsinstellingen worden geweigerd voordat de bestaande configuratie wordt verwijderd.
+
+#### Problemen oplossen en noodtoegang
+
+| Probleem | Controleer of doe dit |
+|---|---|
+| Geen OIDC-knop op de inlogpagina | Controleer of OIDC is opgeslagen en aangezet, algemeen inloggen aan staat en het publieke adres expliciet is ingesteld. |
+| De provider weigert de redirect-URL | Kopieer de callback uit MealieShopper opnieuw, inclusief `https://`, eventuele poort en `/api/auth/oidc/callback`; voeg geen afsluitende slash toe. |
+| Het OIDC-account is niet gekoppeld | Log lokaal in en koppel via Profiel > Beveiliging. Een gelijk e-mailadres koppelt niets automatisch; nieuwe gebruikers moet je eerst uitnodigen. |
+| De vereiste groep ontbreekt | Controleer de hoofdlettergevoelige groepsnaam en de lijst in het ID-token, niet alleen in het access-token of userinfo. |
+| De poging is verlopen, al gebruikt of de sessie is gewijzigd | Begin opnieuw vanuit MealieShopper, rond binnen vijf minuten af in dezelfde browser en kopieer geen callback uit een ander venster. Na een configuratiewijziging begin je ook opnieuw. |
+| De provider is niet bereikbaar of de issuer klopt niet | Controleer de issuer uit discovery, bereikbaarheid vanaf de server en de certificaatketen. Gebruik intussen je lokale wachtwoord of passkey. |
+| Gewijzigde omgevingswaarden lijken niet te werken | Controleer of er een UI-override actief is; kies zo nodig Omgevingsinstellingen gebruiken. |
+
+OIDC gebruikt Authorization Code met PKCE S256, een gecontroleerd ID-token en eenmalige browsergebonden pogingen. Mislukken geeft een melding zonder tokens of secrets. Je lokale wachtwoord/passkey blijft werken, ook als de provider onbereikbaar is of OIDC uit staat. Om OIDC uit te zetten haal je **OIDC-login aan** weg en sla je op. Wil je ook de secret wissen, vink dan **Opgeslagen secret verwijderen** aan terwijl OIDC uit staat. De eigen identiteitskoppeling verwijderen doe je apart in je profiel.
+
+**OIDC-instellingen, secrets, identiteiten en lopende pogingen zitten niet in de in-app-back-up.** Terugzetten daarvan laat de bestaande OIDC-configuratie en koppelingen op de doelinstallatie ongemoeid. Op een nieuwe installatie stel je eerst lokaal inloggen en OIDC in en koppel je de gebruikers opnieuw. Een back-up van de **hele data-map** bewaart de database met de OIDC-koppelingen wel; neem `secret.key` mee of gebruik dezelfde `MEALIESHOPPER_AUTH_SECRET`. Omgevingsinstellingen bewaar je apart. Bij herstel onder een ander domein wijzig je ook het publieke adres en de callback bij de provider.
 
 De herbruikbare richtlijn staat in [App-Guidance](https://github.com/Flux76HQ/App-Guidance/blob/main/shared/guidelines/oidc-login.md), met de [MealieShopper-projectkeuze](https://github.com/Flux76HQ/App-Guidance/blob/main/projects/mealieshopper/specs/oidc-authentication.md).
 
