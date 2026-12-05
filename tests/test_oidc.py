@@ -372,3 +372,17 @@ def test_tokens_require_nonce_and_at_hash_access_token(signing_key):
     for edited in ({**token, "access_token": ""}, {"id_token": ""}):
         with pytest.raises(oidc.OidcError):
             oidc.validated_claims(edited, keys, METADATA, current, oidc.digest("nonce"))
+
+
+@pytest.mark.parametrize("url", ["https://id.example.test:invalid", "https://id.example.test:99999"])
+def test_invalid_url_ports_return_a_safe_configuration_error(url):
+    with pytest.raises(oidc.OidcError, match="invalid_url"):
+        oidc.https_url(url)
+
+
+@pytest.mark.parametrize("keys", [{}, {"keys": None}, {"keys": {}}, {"keys": []}, {"keys": [None]}])
+def test_malformed_jwks_returns_a_safe_provider_error(signing_key, keys):
+    token = issued_token(signing_key, {"nonce": "nonce"})
+    current = oidc.Config(True, ISSUER, CLIENT_ID, SECRET)
+    with pytest.raises(oidc.OidcError, match="invalid_provider"):
+        oidc.validated_claims(token, keys, METADATA, current, oidc.digest("nonce"))

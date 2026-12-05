@@ -69,14 +69,14 @@ def https_url(value: str) -> str:
         if parts.hostname and not loopback:
             try:
                 loopback = ipaddress.ip_address(parts.hostname).is_loopback
-            except (ValueError, httpx.InvalidURL):
+            except ValueError:
                 pass
         valid = parts.scheme == "https" or (parts.scheme == "http" and loopback)
         if not valid or not parts.hostname or parts.username is not None or parts.password is not None or "?" in value or "#" in value:
             raise ValueError
         if any(ord(char) <= 32 or char == "\\" for char in value):
             raise ValueError
-    except ValueError:
+    except (ValueError, httpx.InvalidURL):
         raise OidcError("invalid_url") from None
     return value
 
