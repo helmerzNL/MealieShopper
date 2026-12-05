@@ -2656,6 +2656,20 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
     START: ClassVar[str] = "2026-11-23"
     END: ClassVar[str] = "2026-11-29"
 
+    def setUp(self) -> None:
+        super().setUp()
+
+        class BonusDay(date):
+            @classmethod
+            def today(cls) -> date:
+                return cls(2026, 11, 24)
+
+        # CI-melding 2026-12-05: alleen AH gebruikte de testdatum; het datumfilter las de bonus als verlopen.
+        for module in (ah, offers, deals):
+            patcher = mock.patch.object(module, "date", BonusDay)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def feed(self, titled: bool) -> dict[str, Any]:
         product: dict[str, Any] = test_offers._gql_product(500001, "AH Keukenpapier", 3.99)
         if not titled:  # zoals AH hem om 05:00 gaf: alleen het id en de prijs
@@ -2671,9 +2685,7 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
             mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(titled), [])),
             mock.patch.object(ah, "_request_json", side_effect=ah.AhHttpError("404: Failed dependency", 404)),
             mock.patch.object(ah, "_bonus_from_search", return_value=food) as search,
-            mock.patch.object(ah, "date") as fake_date,
         ):
-            fake_date.today.return_value = date(2026, 11, 24)
             result: dict[str, Any] = run(offers.sync_all())
         return result, search
 
@@ -2706,10 +2718,8 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
             with (
                 mock.patch.object(ah, "get_token", return_value="t"),
                 mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(True), [])),
-                mock.patch.object(ah, "date") as fake_date,
                 mock.patch.object(prices, "warm_catalogues", return_value=None) as catalogues,
             ):
-                fake_date.today.return_value = date(2026, 11, 24)
                 self.assertTrue(run(offers_schedule.retry_if_due(nightly + timedelta(hours=3))), "om 08:00 is AH er weer")
             catalogues.assert_called_once()
             self.assertFalse(run(offers_schedule.retry_if_due(nightly + timedelta(hours=4))), "gelukt: niets meer te doen")
