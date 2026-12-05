@@ -2,6 +2,16 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.3
+
+*English summary: The OIDC sign-in button sits in its own full-width block below local sign-in and passkeys, with the existing 16 px form spacing. The existing administrator setting for the button's provider name is reused; saved settings still override OIDC_PROVIDER_NAME, and the name is rendered as plain text. No authentication rules change.*
+
+### Opgelost in 4.33.3
+
+- **Duidelijke afstand onder de lokale inlogknoppen.** De OIDC-knop staat in een eigen blok over de volle breedte, met de bestaande formulierafstand van 16 px onder Inloggen/Passkey. Het bestaande 'of' scheidt alleen wachtwoord en passkey, zodat ook zonder passkey de afstand naar OIDC 16 px blijft. Bij uitgeschakelde OIDC of tijdens tweestapsverificatie verdwijnt ook dit blok, zonder lege tussenruimte.
+- **De bestaande naaminstelling blijft leidend.** Onder **Instellingen > Gebruikers > Inloggen via OIDC > Naam op de inlogknop** kiest de eigenaar de zichtbare providernaam (`providerName`). Geen tweede naamveld: opgeslagen instellingen blijven voorgaan op `OIDC_PROVIDER_NAME`, met `OIDC` als standaard en veilige tekstweergave.
+- Gerichte regressietests bewaken de knopgroep, lokale/passkey-login, tweestapsverificatie, Nederlandse en Engelse knopnamen en de configuratievoorrang. OIDC-implementatie uit [#355](https://github.com/helmerzNL/MealieShopper/pull/355) blijft ongewijzigd.
+
 ## v4.33.2
 
 *English summary: Optional OIDC sign-in for Pocket ID, Authentik and Keycloak. The administrator configures the provider, encrypted write-only client secret, callback URL and optional required group under Settings > Users. Existing users link their own identity under Profile > Security after logging in locally; OIDC never creates accounts or grants administrator rights. Passwords and passkeys remain available for recovery. Based on DiscVault's Authorization Code + PKCE flow, with single-use browser-bound transactions and verified ID tokens.*

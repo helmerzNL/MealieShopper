@@ -310,6 +310,24 @@ async def test_config_changes_invalidate_flows_and_environment_is_only_fallback(
     assert (await oidc.config()).clientId == "env-client"
 
 
+async def test_owner_button_name_reaches_anonymous_login_and_environment_remains_fallback(owner, monkeypatch):
+    monkeypatch.setenv("OIDC_PROVIDER_NAME", "Environment name")
+    response = await owner.put("/api/server-settings/oidc", json={"providerName": "Mijn Authentik"})
+    assert response.status_code == 200
+    assert (await response.get_json())["providerName"] == "Mijn Authentik"
+    await owner.post("/api/auth/logout")
+    status = await (await owner.get("/api/auth/status")).get_json()
+    assert status["oidc"]["providerName"] == "Mijn Authentik"
+    assert status["methods"]["oidc"] and status["methods"]["password"]
+    assert (await owner.post("/api/auth/password/login", json={"username": "admin", "password": PASSWORD})).status_code == 200
+    monkeypatch.setenv("OIDC_ENABLED", "false")
+    response = await owner.put("/api/server-settings/oidc", json={"resetToEnv": True})
+    assert response.status_code == 200
+    assert (await response.get_json())["providerName"] == "Environment name"
+    monkeypatch.delenv("OIDC_PROVIDER_NAME")
+    assert (await oidc.config()).providerName == "OIDC"
+
+
 async def test_invalid_metadata_and_urls_do_not_change_config_or_follow_redirects(owner, provider):
     before = await oidc.config()
     for url in ("http://private.internal", "https://user:secret@id.example.test", "https://id.example.test/?secret=x"):
