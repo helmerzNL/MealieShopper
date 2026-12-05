@@ -78,7 +78,7 @@ $("#oidc-public-url").addEventListener("input", () => {
   $("#oidc-callback").value = $("#oidc-public-url").value.trim().replace(/\/+$/, "") + "/api/auth/oidc/callback";
 });
 $("#oidc-env").addEventListener("click", async () => {
-  if (!confirm(t("oidc.env_confirm"))) return;
+  if (!(await confirmDialog(t("oidc.env_confirm"), { danger: true }))) return;
   try {
     const data = await jsonFetch("/api/server-settings/oidc", {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resetToEnv: true }),
@@ -105,7 +105,7 @@ $("#oidc-link").addEventListener("click", async (event) => {
 });
 $("#oidc-identities").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-oidc-unlink]");
-  if (!button || !confirm(t("oidc.unlink_confirm"))) return;
+  if (!button || !(await confirmDialog(t("oidc.unlink_confirm"), { danger: true }))) return;
   try {
     await jsonFetch("/api/auth/oidc/identity", {
       method: "DELETE", headers: { "Content-Type": "application/json", "X-OIDC-Action": "unlink" },
