@@ -2,6 +2,16 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.5
+
+*English summary: The cold-offers and bulk shared-price volume checks now use production's startup GC freeze too. The bulk-write check waits for the existing background drain before asserting that the read model is ready, and measures that drain with the same 100 ms event-loop guard. Requests still re-index at most 2048 products themselves; no application behavior or limits change.*
+
+### Opgelost in 4.33.5
+
+- **Ook koude aanbiedingen worden gemeten met de GC-opzet van productie.** Na de eerste reparatie in [#359](https://github.com/helmerzNL/MealieShopper/pull/359) slaagde de promotiecheck van [#358](https://github.com/helmerzNL/MealieShopper/pull/358), maar een andere beta-run vond dezelfde GC-stilstand bij het koud openen van AH. Deze volumetest gebruikt nu ook de bestaande opzet die de objecten van de start bevriest en ze na het afsluiten weer loslaat.
+- **De volumetest voor veel gewijzigde gedeelde prijzen wacht op het achtergrondwerk.** Een aanvraag werkt hooguit 2048 producten zelf bij; de rest gaat al sinds 4.32.0 op de achtergrond. De test keek soms of het leesmodel klaar was voordat die taak klaar was. Nu wacht hij met de bestaande `shared_price_dirty.drained`-helper, binnen dezelfde stilstandsmeting, en controleert daarna nog steeds dat het model klaar is en geen wijzigingen meer wachten. Ook deze test start met de GC-opzet van productie.
+- Geen wijziging aan de app, de grens van 2048 producten, de drie meetpogingen of de stilstandsgrenzen van 250 ms en 100 ms.
+
 ## v4.33.4
 
 *English summary: Promotion CI now collects dead cycles from previous test apps before the next test starts its event loop. The offers-sync volume test uses the same startup GC freeze as production and the existing nightly tests, then unfreezes after shutdown. Automatic garbage collection remains enabled during requests; the 250 ms ordinary-CI and 100 ms volume limits are unchanged. No application or authentication behavior changes.*
