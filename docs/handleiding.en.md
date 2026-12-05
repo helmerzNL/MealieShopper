@@ -777,6 +777,29 @@ The routes come from the open-source project [home-assistant-crisp](https://gith
 
 How the secret for sessions and encryption works is in the README under [Configuration](../README.en.md#configuration); what to watch for on the first start and behind a reverse proxy under [Privacy and security](../README.en.md#privacy-and-security).
 
+### Signing in with OIDC
+
+OIDC is an additional sign-in option for **Pocket ID**, **Authentik** or **Keycloak**, for example. MealieShopper follows DiscVault's flow, with Authlib, PKCE S256, a verified ID token and a single-use attempt bound to your browser that expires after five minutes. OIDC is off by default.
+
+1. Sign in locally as the administrator using your existing password or passkey. Open **Settings > Users > Sign in with OIDC**.
+2. Create a confidential OIDC client at your provider with Authorization Code and PKCE S256. Enter the **issuer URL**, **client ID**, **client secret** and **sign-in button name** in MealieShopper. Use the provider issuer, not the authorization URL.
+3. Enter the **public URL of MealieShopper**, for example `https://mealieshopper.example.com`. The app displays its **callback URL**: `https://mealieshopper.example.com/api/auth/oidc/callback`. Register that exact URL at the provider. This is the same server setting as under Profile > AI apps. An automatically detected host is not enough for OIDC; an incoming Host header never determines the production callback.
+4. Optionally choose a **required group** and **group claim** (`groups` by default). The provider must include this claim as a list of strings in the **ID token**, for example `["household"]`. Names must match exactly; missing or invalid groups deny access. Claims in a separate access token or userinfo response do not count.
+5. Enable **OIDC sign-in** and **Save**. The app checks discovery before saving. The secret is encrypted and never returned: leaving it empty preserves it, and the explicit removal option only clears it when OIDC is off.
+6. Each existing user (including the administrator) first logs in locally and chooses **Profile > Security > Link my OIDC account**. After confirmation at the provider, the identity appears. The sign-in page then offers **Sign in with Pocket ID** (or your provider name).
+
+**Accounts are never created automatically.** Invite new users in the usual way first. Only issuer and subject (`sub`) identify an account; email and username never link one automatically, and provider claims never grant administrator rights. The local role stays unchanged. An identity can belong to only one local user. **Unlink OIDC** only removes your own identity and requires a local password or passkey for recovery. Resetting or deleting a user also removes their OIDC identities.
+
+The same initial values can be set in the environment: `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM` and `OIDC_REQUIRED_GROUP`. Once saved in the UI, that complete configuration overrides the environment, including disabling OIDC. **Use environment settings** removes the UI override and saved secret. Compose reads these values from `.env.unraid`; local runs read the process environment. Also set `MEALIESHOPPER_PUBLIC_BASE_URL`, or enter the public URL in the UI.
+
+HTTPS and certificate verification remain required for issuer, authorization, token and JWKS URLs. HTTP is only allowed on loopback (`localhost`, `127.0.0.1`, `::1`) for development. The backchannel never follows redirects. A private provider with its own CA uses the existing `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE` settings; TLS is never disabled.
+
+An unavailable provider, invalid claim or changed configuration produces a message without tokens or secrets. Start again after five minutes or a configuration change; local passwords and passkeys keep working even if OIDC is off. **OIDC settings, secrets, identities and pending attempts are not included in the in-app backup.** A backup of the entire data folder includes them with `secret.key`; when restoring the in-app backup on a new installation, configure the provider and link local users again.
+
+Group checks run on each OIDC sign-in, not on every request with an existing local session. Changing a group or disabling the provider does not automatically revoke existing app sessions.
+
+The reusable guideline is in [App-Guidance](https://github.com/Flux76HQ/App-Guidance/blob/main/shared/guidelines/oidc-login.md), with the [MealieShopper project decision](https://github.com/Flux76HQ/App-Guidance/blob/main/projects/mealieshopper/specs/oidc-authentication.md).
+
 ## Users and invitations
 
 The first user, the one who goes through the setup wizard, is the **administrator**. They link Mealie and the supermarkets and manage the users. Everyone you invite is a **user**: they can view and plan the week menu, use the recipes and the lists, put products in the basket of a store and import recipes, but cannot link or manage anything. The links and the baskets are the administrator's, so Mealie and the supermarkets are shared.

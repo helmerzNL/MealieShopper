@@ -55,6 +55,7 @@ from . import (
     mealie_images,
     offers,
     offers_schedule,
+    oidc,
     onboarding,
     picnic,
     picnic_explore,
@@ -236,6 +237,7 @@ def create_app() -> Quart:
     audit.register_routes(app)
     auth.register_routes(app)
     auth_password.register_routes(app)
+    oidc.register_routes(app)
     onboarding.register_routes(app)
     factory_reset.register_routes(app)
     backup.register_routes(app)

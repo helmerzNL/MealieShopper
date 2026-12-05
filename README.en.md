@@ -164,6 +164,8 @@ Everything is optional. Set `MEALIESHOPPER_TAG` in `.env` next to `docker-compos
 | `MEALIESHOPPER_AUTH_SECRET` (or `JWT_SECRET`) | ❌ | `secret.key` | Your own secret for sessions and encryption. Without it the app creates `secret.key` in the data folder; see *The secret* below. |
 | `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | detected by the app | The public address (for the preview image, invitation links and the AI connection). An address the administrator enters under Profile, AI apps takes precedence. |
 | `RP_ID`, `RP_ORIGINS` (or `RP_ORIGIN`), `RP_NAME` | ❌ | - | Only for passkeys, with a domain name and HTTPS. |
+| `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | ❌ | off, unless provider details are supplied | Optional OIDC sign-in. Also configurable by the administrator under Settings > Users; UI settings take precedence. A public HTTPS URL must be configured explicitly. Existing users link themselves under Profile > Security; see [OIDC](docs/handleiding.en.md#signing-in-with-oidc). |
+| `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM`, `OIDC_REQUIRED_GROUP` | ❌ | `OIDC`, `groups`, empty | Sign-in button label and an optional required group name in the verified ID token. |
 | `MEALIESHOPPER_MCP` | ❌ | on | Initial value of the MCP server for AI assistants (on when login is on). The switch under Profile, AI apps takes precedence. |
 | `MEALIESHOPPER_OFFERS_SCHEDULE` | ❌ | on | Set to `false` to turn off the daily task that fetches the offers of all stores. The button under Settings, Link keeps working. |
 | `MEALIESHOPPER_OFFERS_SYNC_HOUR` | ❌ | 07:30 | The whole hour (0 to 23, the container's time) at which the window of that task starts. Within the window the run falls at a different time every day. If AH still returns the bonus without product details then, the previous list stays and the task tries again about every hour, up to six hours later. |
@@ -241,6 +243,8 @@ Everything is in the data folder: `/data` in the container, on the host the fold
 
 To erase everything and start over, see [Factory reset](docs/handleiding.en.md#factory-reset) in the user guide.
 
+OIDC configuration, client secrets, linked identities and pending sign-in attempts are also excluded as app login data. Restoring an in-app backup does not change the existing login configuration.
+
 ## Architecture
 
 ```mermaid
@@ -292,6 +296,8 @@ MealieShopper is an unofficial tool and is not affiliated with Mealie, Albert He
 | [Werkzeug](https://werkzeug.palletsprojects.com) | BSD-3-Clause | Used by Quart and Flask for requests, responses and routing. |
 | [Hypercorn](https://hypercorn.readthedocs.io) | MIT | The web server in the container. |
 | [PyJWT](https://pyjwt.readthedocs.io) | MIT | Signs sessions. |
+| [Authlib](https://authlib.org) | BSD-3-Clause | Authorization Code + PKCE and validation of OIDC claims. |
+| [joserfc](https://jose.authlib.org) | BSD-3-Clause | Verifies OIDC ID token signatures. |
 | [cryptography](https://cryptography.io) | Apache-2.0 OR BSD-3-Clause | Encrypts stored links and verifies passkeys. |
 | [cbor2](https://github.com/agronholm/cbor2) | MIT | Reads passkey data. |
 | [py_webauthn](https://github.com/duo-labs/py_webauthn) | BSD-3-Clause | Checks passkeys when you create them and sign in. |

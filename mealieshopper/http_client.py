@@ -37,6 +37,7 @@ from os import environ
 from pathlib import Path
 
 import httpx
+from authlib.integrations.httpx_client import AsyncOAuth2Client
 
 from . import audit
 
@@ -93,6 +94,23 @@ def client(
     made: httpx.AsyncClient = _new_client(wanted, timeout, follow_redirects, forget_cookies=True)
     clients[name] = made
     return made
+
+
+def oauth_client(client_id: str, client_secret: str, redirect_uri: str) -> AsyncOAuth2Client:
+    """Een kortlevende OIDC-client; de aanroeper sluit hem met `async with` na de code-uitwisseling."""
+    return AsyncOAuth2Client(
+        client_id,
+        client_secret,
+        redirect_uri=redirect_uri,
+        scope="openid profile email",
+        code_challenge_method="S256",
+        headers=_headers(None),
+        timeout=15.0,
+        follow_redirects=False,
+        trust_env=True,
+        verify=_verify(),
+        event_hooks=audit.httpx_hooks(),
+    )
 
 
 def _verify() -> ssl.SSLContext | bool:

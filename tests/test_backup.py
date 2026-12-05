@@ -329,6 +329,8 @@ class ClassificationTest(BackupCase):
             "mfa_totp",
             "mfa_recovery_codes",
             "invites",
+            "oidc_identities",
+            "oidc_flows",
             "oauth_tokens",
             "oauth_codes",
             "login_attempts",
@@ -340,6 +342,31 @@ class ClassificationTest(BackupCase):
         self.assertTrue({"push_subscriptions", "cook_timers"} <= backup.EXCLUDED_TABLES)
         self.assertNotIn(push.SETTING_VAPID_KEY, backup.SECRET_KEYS)
         self.assertNotIn(push.SETTING_VAPID_KEY, backup.PLAIN_SETTINGS)
+
+    async def test_oidc_login_data_is_excluded_and_restore_leaves_it_untouched(self) -> None:
+        from mealieshopper import oidc
+
+        await auth.set_setting(oidc.SETTING_CONFIG, '{"enabled": false, "clientId": "local-client"}')
+        await auth.set_secret(oidc.SETTING_SECRET, "oidc-secret-not-for-export")
+        async with auth.connect() as conn:
+            await conn.execute(
+                "INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)",
+                ("https://id.example.test", "local-subject", auth.OWNER_ID, auth.utcnow().isoformat()),
+            )
+            await conn.commit()
+        response, data = await self.make()
+        self.assertEqual(response.status_code, 200)
+        document = self.document(data)
+        self.assertNotIn("oidc_identities", document["tables"])
+        self.assertNotIn("oidc_flows", document["tables"])
+        for key in (oidc.SETTING_CONFIG, oidc.SETTING_SECRET):
+            self.assertNotIn(key, document["settings"])
+            self.assertNotIn(key, backup.SECRET_KEYS)
+        self.assertNotIn("oidc-secret-not-for-export", self.unpacked(data).decode())
+        self.assertEqual((await self.restore(data))["status"], "done")
+        self.assertEqual(await auth.get_secret(oidc.SETTING_SECRET), "oidc-secret-not-for-export")
+        self.assertEqual(await auth.get_setting(oidc.SETTING_CONFIG), '{"enabled": false, "clientId": "local-client"}')
+        self.assertEqual([item["issuer"] for item in await oidc.identities(auth.OWNER_ID)], ["https://id.example.test"])
 
     def test_every_stored_link_is_known(self) -> None:
         source = (ROOT / "mealieshopper" / "ah.py").read_text(encoding="utf-8")

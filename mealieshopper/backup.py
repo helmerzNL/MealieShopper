@@ -184,6 +184,8 @@ EXCLUDED_TABLES = frozenset(
         "mfa_recovery_codes",
         "login_attempts",
         "invites",
+        "oidc_identities",
+        "oidc_flows",
         "oauth_clients",
         "oauth_codes",
         "oauth_tokens",

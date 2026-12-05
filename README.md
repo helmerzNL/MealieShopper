@@ -164,6 +164,8 @@ Alles is optioneel. `MEALIESHOPPER_TAG` zet je in `.env` naast `docker-compose.y
 | `MEALIESHOPPER_AUTH_SECRET` (of `JWT_SECRET`) | ❌ | `secret.key` | Eigen geheim voor sessies en versleuteling. Zonder deze waarde maakt de app `secret.key` in de data-map; zie *Het geheim* hieronder. |
 | `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | door de app herkend | Het publieke adres (voor de voorbeeldafbeelding, uitnodigingslinks en de AI-koppeling). Een adres dat de beheerder bij Profiel, AI-apps invult gaat voor. |
 | `RP_ID`, `RP_ORIGINS` (of `RP_ORIGIN`), `RP_NAME` | ❌ | - | Alleen voor passkeys, met een domeinnaam en HTTPS. |
+| `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | ❌ | uit, tenzij providergegevens zijn ingevuld | Optioneel inloggen via OIDC. Ook via de beheerder-UI bij Instellingen > Gebruikers in te stellen; de UI gaat voor. Een publiek HTTPS-adres moet expliciet zijn ingesteld. Bestaande gebruikers koppelen zichzelf bij Profiel > Beveiliging; zie [OIDC](docs/handleiding.md#inloggen-via-oidc). |
+| `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM`, `OIDC_REQUIRED_GROUP` | ❌ | `OIDC`, `groups`, leeg | Naam op de inlogknop en optioneel een vereiste groepsnaam in het gecontroleerde ID-token. |
 | `MEALIESHOPPER_MCP` | ❌ | aan | Beginwaarde van de MCP-server voor AI-assistenten (aan als inloggen aanstaat). De schakelaar bij Profiel, AI-apps gaat voor. |
 | `MEALIESHOPPER_OFFERS_SCHEDULE` | ❌ | aan | Met `false` zet je de dagelijkse taak uit die de aanbiedingen van alle winkels ophaalt. De knop onder Instellingen, Koppelen blijft werken. |
 | `MEALIESHOPPER_OFFERS_SYNC_HOUR` | ❌ | 07:30 | Het hele uur (0 tot en met 23, tijd van de container) waarop het venster van die taak begint. Binnen het venster valt de run elke dag op een ander tijdstip. Geeft AH de bonus dan nog zonder productgegevens, dan blijft de vorige lijst staan en probeert de taak het ongeveer elk uur opnieuw, tot zes uur later. |
@@ -241,6 +243,8 @@ Alles staat in de data-map: `/data` in de container, op de host de map die je in
 
 Alles wissen en opnieuw beginnen kan ook: zie [Fabrieksinstellingen](docs/handleiding.md#fabrieksinstellingen) in de handleiding.
 
+OIDC-configuratie, client secrets, gekoppelde identiteiten en lopende inlogpogingen horen ook bij de uitgesloten app-inloggegevens. Terugzetten van een in-app-back-up verandert de bestaande loginconfiguratie niet.
+
 ## Architectuur
 
 ```mermaid
@@ -292,6 +296,8 @@ MealieShopper is een onofficieel hulpmiddel en heeft geen band met Mealie, Alber
 | [Werkzeug](https://werkzeug.palletsprojects.com) | BSD-3-Clause | Wordt door Quart en Flask gebruikt voor verzoeken, antwoorden en routes. |
 | [Hypercorn](https://hypercorn.readthedocs.io) | MIT | De webserver in de container. |
 | [PyJWT](https://pyjwt.readthedocs.io) | MIT | Ondertekent sessies. |
+| [Authlib](https://authlib.org) | BSD-3-Clause | Authorization Code + PKCE en controle van OIDC-claims. |
+| [joserfc](https://jose.authlib.org) | BSD-3-Clause | Controleert de handtekening van OIDC-ID-tokens. |
 | [cryptography](https://cryptography.io) | Apache-2.0 OR BSD-3-Clause | Versleutelt opgeslagen koppelingen en controleert passkeys. |
 | [cbor2](https://github.com/agronholm/cbor2) | MIT | Leest passkey-gegevens. |
 | [py_webauthn](https://github.com/duo-labs/py_webauthn) | BSD-3-Clause | Controleert passkeys bij het aanmaken en inloggen. |
