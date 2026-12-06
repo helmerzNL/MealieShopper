@@ -158,6 +158,9 @@
         <div class="auth-form" id="login-passkey-box" hidden>
           <button class="button button--secondary" id="login-passkey" type="button" data-i18n="gate.passkey">Inloggen met passkey</button>
         </div>
+        <div class="auth-form" id="login-oidc-box" hidden>
+          <a class="button button--secondary" id="login-oidc" href="/api/auth/oidc/start">OIDC</a>
+        </div>
       </div>
     </section>
 
@@ -1649,6 +1652,13 @@
         </div>
 
         <div id="profile-security" class="subpanel">
+        <div class="box" id="oidc-profile-box">
+          <h2 data-i18n="oidc.title">Inloggen via OIDC</h2>
+          <p class="muted" data-i18n="oidc.profile_help">Koppel je eigen account bij de inlogprovider. Je wachtwoord of passkey blijft beschikbaar als noodtoegang.</p>
+          <div id="oidc-identities" class="credential-list"></div>
+          <button class="button" id="oidc-link" type="button" hidden data-i18n="oidc.link">Mijn OIDC-account koppelen</button>
+          <div id="oidc-profile-message"></div>
+        </div>
         <div class="box fold" id="security-password-box">
           <h2 class="fold__title"><button type="button" class="fold__toggle" id="password-toggle" aria-expanded="true" aria-controls="password-body"><span data-i18n="sec.password.title">Wachtwoord</span><span class="fold__badge" id="password-badge" hidden data-i18n="sec.not_needed">Niet nodig</span><svg class="fold__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button></h2>
           <p class="muted" id="password-intro"></p>
@@ -2124,6 +2134,31 @@
         </div>
 
         <div id="settings-users" class="subpanel">
+        <div class="box" id="oidc-settings-box" data-admin-only>
+          <h2 data-i18n="oidc.title">Inloggen via OIDC</h2>
+          <p class="muted" data-i18n="oidc.settings_help">Voor Pocket ID, Authentik of Keycloak. Alleen bestaande gebruikers die hun account zelf koppelen kunnen hiermee inloggen. Er worden nooit automatisch accounts of beheerders aangemaakt.</p>
+          <form class="auth-form" id="oidc-settings-form" autocomplete="off">
+            <fieldset id="oidc-settings-fields" disabled>
+              <label class="switch-row"><input type="checkbox" id="oidc-enabled"><span data-i18n="oidc.enabled">OIDC-login aan</span></label>
+              <label class="field"><span data-i18n="oidc.issuer">Issuer-URL</span><input class="input" id="oidc-issuer" type="url" spellcheck="false"></label>
+              <label class="field"><span data-i18n="oidc.client_id">Client-ID</span><input class="input" id="oidc-client-id" maxlength="512" spellcheck="false"></label>
+              <label class="field"><span data-i18n="oidc.secret">Client secret</span><input class="input" id="oidc-secret" type="password" autocomplete="new-password" maxlength="4096"><small class="muted" id="oidc-secret-note"></small></label>
+              <label class="check"><input type="checkbox" id="oidc-clear-secret"><span data-i18n="oidc.clear_secret">Opgeslagen secret verwijderen (zet OIDC eerst uit)</span></label>
+              <label class="field"><span data-i18n="oidc.provider">Naam op de inlogknop</span><input class="input" id="oidc-provider" value="OIDC" maxlength="120"></label>
+              <label class="field"><span data-i18n="oidc.group_claim">Groepsclaim</span><input class="input" id="oidc-group-claim" value="groups" maxlength="512"></label>
+              <label class="field"><span data-i18n="oidc.required_group">Vereiste groep (optioneel)</span><input class="input" id="oidc-required-group" maxlength="512"><small class="muted" data-i18n="oidc.group_help">Exacte groepsnaam in een lijst van strings in het gecontroleerde ID-token. Leeg: geen groepscontrole.</small></label>
+              <label class="field"><span data-i18n="ai.base_label">Publiek adres van MealieShopper</span><input class="input" id="oidc-public-url" type="url" spellcheck="false"></label>
+              <label class="field"><span data-i18n="oidc.callback">Callback-URL bij de provider</span><input class="input" id="oidc-callback" readonly></label>
+              <p class="muted" data-i18n="oidc.callback_help">Registreer deze exacte callback-URL bij de provider. Gebruik HTTPS; HTTP is alleen voor lokaal ontwikkelen op localhost.</p>
+              <p class="muted" id="oidc-source"></p>
+              <div class="toolbar">
+                <button class="button" type="submit" data-i18n="oidc.save">Opslaan</button>
+                <button class="button button--secondary" id="oidc-env" type="button" data-i18n="oidc.use_env">Omgevingsinstellingen gebruiken</button>
+              </div>
+            </fieldset>
+          </form>
+          <div id="oidc-settings-message"></div>
+        </div>
         <div class="box">
           <h2 data-i18n="users.title">Gebruikers</h2>
           <p class="muted" data-i18n="users.intro">Jij bent de beheerder: jij koppelt Mealie en Albert Heijn en beheert de gebruikers.</p>
@@ -2221,7 +2256,7 @@
           <details class="help">
             <summary data-i18n="common.help">Hoe werkt dit?</summary>
             <p class="muted" data-i18n="backup.intro_more">Daarin staan de koppelingen met Mealie, Albert Heijn, Jumbo, Picnic en Crisp, je lijstjes, bestellingen en kassabonnen en de hele historie van de aanbiedingen. Dit is jouw eigen kopie; het vervangt geen back-up van de hele data-map.</p>
-            <p class="muted" data-i18n="backup.never">Wat inlogt op MealieShopper zit er nooit in: passkeys, wachtwoorden, tweestapsverificatie, herstelcodes, uitnodigingen en de toegang van AI-assistenten (MCP). Het auditlog en de bewaarde receptafbeeldingen ook niet; die bouwen zich vanzelf weer op.</p>
+            <p class="muted" data-i18n="backup.never">Wat inlogt op MealieShopper zit er nooit in: passkeys, wachtwoorden, tweestapsverificatie, herstelcodes, uitnodigingen, OIDC-instellingen en -identiteiten en de toegang van AI-assistenten (MCP). Het auditlog en de bewaarde receptafbeeldingen ook niet; die bouwen zich vanzelf weer op.</p>
             <p class="muted" data-i18n="backup.packed_hint">Het bestand is met gzip ingepakt (.json.gz) en dus een stuk kleiner dan de gegevens zelf. Bij het terugzetten herkent de app ook een gewoon .json-bestand van een oudere versie.</p>
             <p class="muted" data-i18n="backup.parts_hint">Wat je uitvinkt, komt niet in het bestand en blijft bij het terugzetten zoals het op die installatie is. De aanbiedingen van nu haalt de app zelf weer op, de rest niet.</p>
           </details>
@@ -2578,6 +2613,7 @@
     <script src="{{ url_for('static', filename='categories.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='facets.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='users.js', v=config.ASSET_VERSION) }}"></script>
+    <script src="{{ url_for('static', filename='oidc.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='ai.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='orders.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='purchase_views.js', v=config.ASSET_VERSION) }}"></script>

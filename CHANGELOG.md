@@ -2,6 +2,54 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.5
+
+*English summary: The cold-offers and bulk shared-price volume checks now use production's startup GC freeze too. The bulk-write check waits for the existing background drain before asserting that the read model is ready, and measures that drain with the same 100 ms event-loop guard. Requests still re-index at most 2048 products themselves; no application behavior or limits change.*
+
+### Opgelost in 4.33.5
+
+- **Ook koude aanbiedingen worden gemeten met de GC-opzet van productie.** Na de eerste reparatie in [#359](https://github.com/helmerzNL/MealieShopper/pull/359) slaagde de promotiecheck van [#358](https://github.com/helmerzNL/MealieShopper/pull/358), maar een andere beta-run vond dezelfde GC-stilstand bij het koud openen van AH. Deze volumetest gebruikt nu ook de bestaande opzet die de objecten van de start bevriest en ze na het afsluiten weer loslaat.
+- **De volumetest voor veel gewijzigde gedeelde prijzen wacht op het achtergrondwerk.** Een aanvraag werkt hooguit 2048 producten zelf bij; de rest gaat al sinds 4.32.0 op de achtergrond. De test keek soms of het leesmodel klaar was voordat die taak klaar was. Nu wacht hij met de bestaande `shared_price_dirty.drained`-helper, binnen dezelfde stilstandsmeting, en controleert daarna nog steeds dat het model klaar is en geen wijzigingen meer wachten. Ook deze test start met de GC-opzet van productie.
+- Geen wijziging aan de app, de grens van 2048 producten, de drie meetpogingen of de stilstandsgrenzen van 250 ms en 100 ms.
+
+## v4.33.4
+
+*English summary: Promotion CI now collects dead cycles from previous test apps before the next test starts its event loop. The offers-sync volume test uses the same startup GC freeze as production and the existing nightly tests, then unfreezes after shutdown. Automatic garbage collection remains enabled during requests; the 250 ms ordinary-CI and 100 ms volume limits are unchanged. No application or authentication behavior changes.*
+
+### Opgelost in 4.33.4
+
+- **Testapps van eerdere tests worden vooraf opgeruimd.** Bij de promotie in [#358](https://github.com/helmerzNL/MealieShopper/pull/358) vielen volle GC-rondes tijdens een receptaanvraag en het lezen van een back-up. De suite maakt duizenden apps en mocks in een proces, anders dan productie. Een synchrone fixture ruimt hun dode cycli op voordat de volgende test zijn event loop start; levende objecten blijven behouden en automatische GC blijft tijdens de test aan.
+- **De volumetest voor aanbiedingen synchroniseren start zoals productie.** De test gebruikt nu de bestaande `frozen_like_production`-opzet, net als de nachtelijke run: alleen de objecten van de start worden bevroren, voordat de synchronisatie begint, en na het afsluiten weer losgelaten. De bestaande inhoudscontroles, drie pogingen en grens van 100 ms blijven gelijk. Ook de grens van 250 ms voor gewone CI-tests is niet verhoogd.
+- Een regressietest bij de melding van 5 december 2026 bewaakt dat dode testcycli worden opgeruimd zonder levende objecten weg te halen of de GC uit te schakelen. Geen wijziging aan de app, OIDC of andere koppelingen.
+
+## v4.33.3
+
+*English summary: The OIDC sign-in button sits in its own full-width block below local sign-in and passkeys, with the existing 16 px form spacing. The existing administrator setting for the button's provider name is reused; saved settings still override OIDC_PROVIDER_NAME, and the name is rendered as plain text. No authentication rules change.*
+
+### Opgelost in 4.33.3
+
+- **Duidelijke afstand onder de lokale inlogknoppen.** De OIDC-knop staat in een eigen blok over de volle breedte, met de bestaande formulierafstand van 16 px onder Inloggen/Passkey. Het bestaande 'of' scheidt alleen wachtwoord en passkey, zodat ook zonder passkey de afstand naar OIDC 16 px blijft. Bij uitgeschakelde OIDC of tijdens tweestapsverificatie verdwijnt ook dit blok, zonder lege tussenruimte.
+- **De bestaande naaminstelling blijft leidend.** Onder **Instellingen > Gebruikers > Inloggen via OIDC > Naam op de inlogknop** kiest de eigenaar de zichtbare providernaam (`providerName`). Geen tweede naamveld: opgeslagen instellingen blijven voorgaan op `OIDC_PROVIDER_NAME`, met `OIDC` als standaard en veilige tekstweergave.
+- Gerichte regressietests bewaken de knopgroep, lokale/passkey-login, tweestapsverificatie, Nederlandse en Engelse knopnamen en de configuratievoorrang. OIDC-implementatie uit [#355](https://github.com/helmerzNL/MealieShopper/pull/355) blijft ongewijzigd.
+
+## v4.33.2
+
+*English summary: Optional OIDC sign-in for Pocket ID, Authentik and Keycloak. The administrator configures the provider, encrypted write-only client secret, callback URL and optional required group under Settings > Users. Existing users link their own identity under Profile > Security after logging in locally; OIDC never creates accounts or grants administrator rights. Passwords and passkeys remain available for recovery. Based on DiscVault's Authorization Code + PKCE flow, with single-use browser-bound transactions and verified ID tokens.*
+
+### Nieuw in 4.33.2
+
+Issue: [#353](https://github.com/helmerzNL/MealieShopper/issues/353).
+
+- **Inloggen via OIDC**, naast het bestaande wachtwoord en passkeys. De beheerder stelt de provider in onder **Instellingen > Gebruikers**: issuer-URL, client-ID, client secret, naam op de inlogknop, publiek adres en eventueel een vereiste groep met een eigen claimnaam. De app controleert de discovery bij het inschakelen en bewaart het secret versleuteld zonder het terug te geven. `OIDC_*` in de omgeving blijft een beginwaarde; opgeslagen UI-instellingen gaan voor.
+- **Alleen bestaande, zelf gekoppelde accounts.** Elke gebruiker koppelt de eigen identiteit onder **Profiel > Beveiliging** na lokaal inloggen. Er is geen automatische registratie, koppeling op e-mailadres of toekenning van beheerdersrechten. De lokale rol blijft gelijk. Ontkoppelen, een account herstellen en verwijderen ruimen de koppeling en lopende pogingen op; lokaal wachtwoord/passkey blijft noodtoegang.
+- **De flow volgt DiscVault:** Authorization Code met PKCE S256, state, nonce, een HttpOnly browsercookie en een eenmalige databasepoging van vijf minuten. Authlib en joserfc controleren de handtekening, issuer, audience, vervaltijd, nonce, `azp` en waar aanwezig `at_hash`. Alleen asymmetrische handtekeningen en HTTPS zijn toegestaan (HTTP uitsluitend op loopback voor ontwikkeling). Een gewijzigde configuratie maakt lopende pogingen ongeldig. Providerfouten bevatten geen tokens of secrets.
+- OIDC-configuratie, identiteiten en lopende pogingen blijven buiten de in-app-back-up, net als andere app-inloggegevens. README, handleiding en voorbeeldomgeving zijn in beide talen bijgewerkt; herbruikbare richtlijnen en de projectkeuze staan in App-Guidance.
+
+### Tests in 4.33.2
+
+- `tests/test_oidc.py`: koppelen en herhaald inloggen, lokale rollen, geen registratie of e-mailkoppeling, PKCE, browserbinding, hergebruik, verlopen pogingen, sessiewijzigingen, ongeldige ID-tokens, groepscontrole, eigenaarinstellingen, secretopslag en lokale noodtoegang.
+- `tests/test_backup.py`: de nieuwe tabellen en OIDC-instellingen horen niet in de in-app-back-up.
+
 ## v4.33.1
 
 *English summary: Marley Spoon recipes open and import again. Marley Spoon moved its site to Next.js: the recipe page no longer has the visitor token (`gon.api_token`) the app used to ask the API for the recipe, so every recipe ended in "Marley Spoon returned the recipe in an unknown format". The new page carries the recipe itself in its page data (`self.__next_f`), with the same fields as before; the app now reads it from there, in one request and without a token. Only the recipe with the requested slug or number counts. A page in the old shape still goes through the token. The cooking time now comes from the text on the page (`40-50 minutes` becomes 50). The menu was not affected.*

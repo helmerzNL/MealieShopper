@@ -86,7 +86,7 @@ async def create_user(user_id: str, username: str) -> None:
 async def clear_credentials(user_id: str) -> None:
     """Verwijder alle manieren om in te loggen van een gebruiker en log die overal uit."""
     async with auth.connect() as conn:
-        for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes"):
+        for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes", "oidc_identities", "oidc_flows"):
             await conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
         await conn.commit()
     await auth.bump_session_epoch(user_id)
@@ -97,7 +97,7 @@ async def delete_user(user_id: str) -> bool:
     if user_id == OWNER_ID or not await get_user(user_id):
         return False
     async with auth.connect() as conn:
-        for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes", "invites"):
+        for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes", "invites", "oidc_identities", "oidc_flows"):
             await conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
         await conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         await conn.commit()

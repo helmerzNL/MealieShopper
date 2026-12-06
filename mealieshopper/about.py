@@ -42,6 +42,8 @@ COMPONENTS: list[tuple[str, str, str, str | None, str | None, str | None, str]] 
     ("werkzeug", "server", "Werkzeug", "Werkzeug", None, "BSD-3-Clause", "https://werkzeug.palletsprojects.com"),
     ("hypercorn", "server", "Hypercorn", "hypercorn", None, "MIT", "https://hypercorn.readthedocs.io"),
     ("pyjwt", "server", "PyJWT", "PyJWT", None, "MIT", "https://pyjwt.readthedocs.io"),
+    ("authlib", "server", "Authlib", "Authlib", None, "BSD-3-Clause", "https://authlib.org"),
+    ("joserfc", "server", "joserfc", "joserfc", None, "BSD-3-Clause", "https://jose.authlib.org"),
     ("cryptography", "server", "cryptography", "cryptography", None, "Apache-2.0 OR BSD-3-Clause", "https://cryptography.io"),
     ("cbor2", "server", "cbor2", "cbor2", None, "MIT", "https://github.com/agronholm/cbor2"),
     ("pywebauthn", "server", "py_webauthn", "webauthn", None, "BSD-3-Clause", "https://github.com/duo-labs/py_webauthn"),

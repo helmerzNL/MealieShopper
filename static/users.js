@@ -85,6 +85,7 @@ function renderUsers() {
 }
 
 async function loadUsers() {
+  if (typeof loadOidcSettings === "function") loadOidcSettings();
   message("#users-message", "");
   try {
     const data = await jsonFetch("/api/users");

@@ -5,6 +5,7 @@ kan door de echte routes (`/api/offers`, `/api/prices/history`, `/healthz`) en d
 nieuwe versie die het gedrag terugdraait hier rood wordt. Een nieuwe melding krijgt hier een nieuwe test.
 """
 
+import gc
 import gzip
 import inspect
 import io
@@ -16,6 +17,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+import weakref
 import zipfile
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
@@ -28,6 +30,7 @@ import jsonschema
 import jwt
 import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
+import test_boot_js  # echte functies uit app.js in Node
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -69,6 +72,108 @@ from mealieshopper.app import create_app
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 TODAY: str = date.today().isoformat()
+
+
+class TestHeapIsolationTest(unittest.TestCase):
+    """2026-12-05: promotie-PR #358 faalt door GC van eerdere testapps tijdens een volgende aanvraag."""
+
+    def test_finished_test_cycles_are_collected_without_disabling_gc(self):
+        from conftest import collect_finished_test_cycles
+
+        class Cycle:
+            def __init__(self):
+                self.self_reference = self
+
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            previous = Cycle()
+            previous_ref = weakref.ref(previous)
+            current = Cycle()
+            current_ref = weakref.ref(current)
+            del previous
+            self.assertIsNotNone(previous_ref())
+            if enabled:
+                gc.enable()
+            collect_finished_test_cycles.__wrapped__()
+            self.assertIsNone(previous_ref())
+            self.assertIs(current_ref(), current)
+            self.assertEqual(gc.isenabled(), enabled)
+        finally:
+            if enabled:
+                gc.enable()
+            else:
+                gc.disable()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is niet geinstalleerd")
+class OidcLoginButtonTest(unittest.TestCase):
+    """2026-12-05: eigen OIDC-knopnaam en duidelijke afstand onder Inloggen/Passkey."""
+
+    def test_2026_12_05_oidc_block_preserves_names_and_local_login(self):
+        script = r"""
+const nodes = {};
+const $ = selector => nodes[selector] ||= {hidden: false, textContent: "", disabled: false};
+const state = {auth: {enabled: true, methods: {password: true, passkey: true, oidc: true}, oidc: {providerName: ""}}};
+let language = "nl";
+const dictionaries = {};
+const I18N = {add: (lang, values) => dictionaries[lang] = values};
+const t = (key, vars = {}) => (dictionaries[language][key] || key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? "");
+function webauthnUnavailableReason() { return ""; }
+function syncAppInert() {}
+"""
+        for language in ("nl", "en"):
+            path = json.dumps(str(ROOT / "static" / "i18n" / f"{language}.js"))
+            script += f"eval(require('fs').readFileSync({path}, 'utf8'));\n"
+        script += test_boot_js.function_source(test_boot_js.APP_JS, "renderAuthState")
+        script += """
+const results = [];
+for (language of ["nl", "en"]) {
+  for (const providerName of ["Authentik", "<img src=x onerror=alert(1)>", ""]) {
+    state.auth.oidc.providerName = providerName;
+    renderAuthState();
+    results.push($("#login-oidc").textContent);
+  }
+}
+state.auth.methods.oidc = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden]);
+state.auth.methods.oidc = true;
+state.loginTicket = "mfa-ticket";
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden, $("#mfa-form").hidden]);
+state.loginTicket = "";
+state.auth.methods.passkey = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-form").hidden, $("#login-passkey-box").hidden, $("#login-or").hidden]);
+state.auth.methods.password = false;
+renderAuthState();
+results.push([$("#login-oidc-box").hidden, $("#login-or").hidden]);
+console.log(JSON.stringify(results));
+"""
+        results = test_boot_js.run_node(self, script)
+        self.assertEqual(
+            results,
+            [
+                "Inloggen via Authentik",
+                "Inloggen via <img src=x onerror=alert(1)>",
+                "Inloggen via OIDC",
+                "Sign in with Authentik",
+                "Sign in with <img src=x onerror=alert(1)>",
+                "Sign in with OIDC",
+                [True, False, False],
+                [True, True, True, False],
+                [False, False, True, True],
+                [False, True],
+            ],
+        )
+        template = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(
+            template,
+            r'<div class="auth-form" id="login-oidc-box" hidden>\s*'
+            r'<a class="button button--secondary" id="login-oidc" href="/api/auth/oidc/start">OIDC</a>\s*</div>',
+        )
+        self.assertLess(template.index('id="login-passkey-box"'), template.index('id="login-oidc-box"'))
 
 
 def days(n: int) -> str:
@@ -602,6 +707,8 @@ class JsonBodyTest(AppTestCase):
         "/api/price-archive/uploads/<token>": 404,
         "/api/price-archive/uploads/<token>/stage": 404,
         "/api/auth/logout": 200,  # leest alleen de cookie (om de sessie in te trekken), geen body
+        "/api/auth/oidc/link": 403,  # vereist eerst een echte gebruikerssessie en de OIDC-actieheader
+        "/api/server-settings/oidc": 403,  # blijft eigenaar-only, ook als algemene authenticatie uit staat
         "/api/price-archive/export": 200,  # leest alleen queryparameters
         "/api/picnic/explore": 200,  # leest alleen queryparameters
         "/mcp": 404,  # JSON-RPC, en zonder OAuth-instelling niet beschikbaar
@@ -2654,6 +2761,20 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
     START: ClassVar[str] = "2026-11-23"
     END: ClassVar[str] = "2026-11-29"
 
+    def setUp(self) -> None:
+        super().setUp()
+
+        class BonusDay(date):
+            @classmethod
+            def today(cls) -> date:
+                return cls(2026, 11, 24)
+
+        # CI-melding 2026-12-05: alleen AH gebruikte de testdatum; het datumfilter las de bonus als verlopen.
+        for module in (ah, offers, deals):
+            patcher = mock.patch.object(module, "date", BonusDay)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def feed(self, titled: bool) -> dict[str, Any]:
         product: dict[str, Any] = test_offers._gql_product(500001, "AH Keukenpapier", 3.99)
         if not titled:  # zoals AH hem om 05:00 gaf: alleen het id en de prijs
@@ -2669,9 +2790,7 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
             mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(titled), [])),
             mock.patch.object(ah, "_request_json", side_effect=ah.AhHttpError("404: Failed dependency", 404)),
             mock.patch.object(ah, "_bonus_from_search", return_value=food) as search,
-            mock.patch.object(ah, "date") as fake_date,
         ):
-            fake_date.today.return_value = date(2026, 11, 24)
             result: dict[str, Any] = run(offers.sync_all())
         return result, search
 
@@ -2704,10 +2823,8 @@ class BonusWithoutProductDetailsTest(test_offers.TempDataDirTest):
             with (
                 mock.patch.object(ah, "get_token", return_value="t"),
                 mock.patch.object(ah, "_graphql_partial", side_effect=lambda *args: (self.feed(True), [])),
-                mock.patch.object(ah, "date") as fake_date,
                 mock.patch.object(prices, "warm_catalogues", return_value=None) as catalogues,
             ):
-                fake_date.today.return_value = date(2026, 11, 24)
                 self.assertTrue(run(offers_schedule.retry_if_due(nightly + timedelta(hours=3))), "om 08:00 is AH er weer")
             catalogues.assert_called_once()
             self.assertFalse(run(offers_schedule.retry_if_due(nightly + timedelta(hours=4))), "gelukt: niets meer te doen")

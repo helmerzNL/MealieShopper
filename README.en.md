@@ -76,7 +76,7 @@ Planning a week menu in Mealie is nice, but then the retyping starts: looking up
 - **Calories and nutrition**: the kcal per serving and a table with protein, fat, carbohydrates, sugars, fibre and salt with a recipe and a planned meal, with the total for the servings you plan and a day total per person in the week menu. Choose the number of servings when planning (4 becomes 2) and search by a minimum and maximum per serving (for example at least 30 g of protein, at most 1.5 g of salt), also through your AI assistant; your saved AH recipes show their nutrition too.
 - **Your stores in one place**: your basket, lists, saved recipes, favourites, orders and AH receipts, kept as a copy of their own that you can search ("when did I last buy coffee?"), even when the store is unavailable. A product on a receipt that the app does not recognise, you link to a product of the store yourself; from then on it does recognise it.
 - **AI assistants**: an MCP server, so Claude, ChatGPT or Copilot can look at your week menu, recipes and lists, plan a meal and import a recipe into Mealie; OAuth login, with your own account.
-- **For the whole household**: log in with a passkey, or with a password and two-step verification; you invite housemates with a link, and only the administrator links Mealie and the stores. Everyone picks their own preferred supermarket, which Offers and Stores open with.
+- **For the whole household**: log in with a passkey, a password with optional two-step verification, or your own OIDC provider such as Pocket ID, Authentik or Keycloak. The administrator configures OIDC through the interface; existing users link their own accounts. You invite housemates with a link, and only the administrator links Mealie and the stores. Everyone picks their own preferred supermarket, which Offers and Stores open with.
 - **An app on your phone**: install MealieShopper as an app (PWA), in Dutch or English and in a light or dark theme, with your own accent colour; every screen has its own address.
 - **Your data, your server**: everything runs in your own container, and your data stays in one folder on your own host.
 
@@ -162,8 +162,10 @@ Everything is optional. Set `MEALIESHOPPER_TAG` in `.env` next to `docker-compos
 | `MEALIESHOPPER_TAG` | ❌ | `latest` | Which build is running: `latest` (stable) or `beta`. Set it in `.env` next to `docker-compose.yml`: the compose file uses it to pull the right image (`:latest` or `:beta`) and passes the same value to the app, which shows a **beta** badge next to the wordmark (and under About) on a beta build. See [Stable and beta](#stable-and-beta). |
 | `MEALIESHOPPER_DATA_DIR` | ❌ | `/data` in the image, `./data` locally | Folder for the database and `secret.key`. |
 | `MEALIESHOPPER_AUTH_SECRET` (or `JWT_SECRET`) | ❌ | `secret.key` | Your own secret for sessions and encryption. Without it the app creates `secret.key` in the data folder; see *The secret* below. |
-| `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | detected by the app | The public address (for the preview image, invitation links and the AI connection). An address the administrator enters under Profile, AI apps takes precedence. |
+| `MEALIESHOPPER_PUBLIC_BASE_URL` | ❌ | detected by the app | The public address for the preview image, invitation links, the AI connection and the OIDC callback. OIDC requires an explicitly configured address. An address the administrator enters under Profile, AI apps or the OIDC settings takes precedence. |
 | `RP_ID`, `RP_ORIGINS` (or `RP_ORIGIN`), `RP_NAME` | ❌ | - | Only for passkeys, with a domain name and HTTPS. |
+| `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | ❌ | off, unless provider details are supplied | Optional OIDC sign-in. Also configurable by the administrator under Settings > Users; UI settings take precedence. A public HTTPS URL must be configured explicitly. Existing users link themselves under Profile > Security; see [OIDC](docs/handleiding.en.md#signing-in-with-oidc). |
+| `OIDC_PROVIDER_NAME`, `OIDC_GROUP_CLAIM`, `OIDC_REQUIRED_GROUP` | ❌ | `OIDC`, `groups`, empty | Sign-in button label and an optional required group name in the verified ID token. |
 | `MEALIESHOPPER_MCP` | ❌ | on | Initial value of the MCP server for AI assistants (on when login is on). The switch under Profile, AI apps takes precedence. |
 | `MEALIESHOPPER_OFFERS_SCHEDULE` | ❌ | on | Set to `false` to turn off the daily task that fetches the offers of all stores. The button under Settings, Link keeps working. |
 | `MEALIESHOPPER_OFFERS_SYNC_HOUR` | ❌ | 07:30 | The whole hour (0 to 23, the container's time) at which the window of that task starts. Within the window the run falls at a different time every day. If AH still returns the bonus without product details then, the previous list stays and the task tries again about every hour, up to six hours later. |
@@ -193,7 +195,16 @@ Everything is optional. Set `MEALIESHOPPER_TAG` in `.env` next to `docker-compos
 | `PORT` | ❌ | `8000` | Port for `python run.py`. |
 | `MEALIESHOPPER_VERSION`, `MEALIESHOPPER_COMMIT` | ❌ | from the build | Override the version number and commit shown under About. |
 
-In the Home Assistant add-on you set these on the **Configuration** tab instead; `docker-entrypoint.py` turns them into the variables above when the container starts.
+In the Home Assistant add-on, set the available add-on options on the **Configuration** tab; `docker-entrypoint.py` turns them into environment variables when the container starts. Configure OIDC through the MealieShopper interface there too, not through new add-on options.
+
+**Configuring OIDC (Pocket ID, Authentik or Keycloak).** You do not need to edit an `.env` file:
+
+1. Sign in locally as the administrator and open **Settings > Users > Sign in with OIDC**.
+2. Enter your public HTTPS address, for example `https://mealieshopper.example.com`. Create a confidential client at your provider with Authorization Code and PKCE S256 and register exactly `https://mealieshopper.example.com/api/auth/oidc/callback` as its redirect URL.
+3. Enter that client's issuer URL, client ID and client secret. Choose the name on the sign-in button, optionally set the required group, tick **Enable OIDC sign-in** and **Save**.
+4. Link your own account first through **Profile > Security > Link my OIDC account**, then test signing in in a private window. Each housemate links an existing local account in the same way; OIDC does not create accounts or administrators.
+
+Keep a local password or passkey for recovery. OIDC settings saved in the UI override the `OIDC_*` environment variables; **Use environment settings** removes that override. The [step-by-step user guide](docs/handleiding.en.md#signing-in-with-oidc) includes a Pocket ID example, every field, an environment example and solutions to configuration errors.
 
 **The secret.** Without `MEALIESHOPPER_AUTH_SECRET` the app creates a random secret on the first start and keeps it in the data folder (`secret.key`, readable only by the owner). Two separate keys follow from it: one for sessions and one for encrypting your stored links and the two-step secret. If you set `MEALIESHOPPER_AUTH_SECRET` yourself, the key is not on disk next to the database; use a long, fixed, random value (`openssl rand -hex 32`) and don't change it afterwards.
 
@@ -240,6 +251,8 @@ Everything is in the data folder: `/data` in the container, on the host the fold
 **Importing a price archive.** Under **Settings, System, Import price archive** the administrator adds historical prices to the Price history, from the ZIP of a package (such as the leaflet archive of AH, Jumbo, Picnic and Crisp, also the gist for data.mealieshopper.nl) or from a file in the `mealieshopper-price-archive` format, or with **Fetch offers** straight from [data.mealieshopper.nl](https://data.mealieshopper.nl). It adds and is not a backup (only with the box *Replace what came from a price archive before* do earlier archive lines go first); the prices it adds do go into the backup afterwards. The format and the checks are in the [manual](docs/handleiding.en.md#importing-a-price-archive). The other way round, **Export price archive** gives all offers and prices as a ZIP, with one file per store and month, to share in for example a GitHub repository, or in the layout of data.mealieshopper.nl to submit them there; your personal offers are never included (see the [manual](docs/handleiding.en.md#exporting-a-price-archive)).
 
 To erase everything and start over, see [Factory reset](docs/handleiding.en.md#factory-reset) in the user guide.
+
+OIDC configuration, client secrets, linked identities and pending sign-in attempts are also excluded as app login data. Restoring an in-app backup does not change the existing login configuration.
 
 ## Architecture
 
@@ -292,6 +305,8 @@ MealieShopper is an unofficial tool and is not affiliated with Mealie, Albert He
 | [Werkzeug](https://werkzeug.palletsprojects.com) | BSD-3-Clause | Used by Quart and Flask for requests, responses and routing. |
 | [Hypercorn](https://hypercorn.readthedocs.io) | MIT | The web server in the container. |
 | [PyJWT](https://pyjwt.readthedocs.io) | MIT | Signs sessions. |
+| [Authlib](https://authlib.org) | BSD-3-Clause | Authorization Code + PKCE and validation of OIDC claims. |
+| [joserfc](https://jose.authlib.org) | BSD-3-Clause | Verifies OIDC ID token signatures. |
 | [cryptography](https://cryptography.io) | Apache-2.0 OR BSD-3-Clause | Encrypts stored links and verifies passkeys. |
 | [cbor2](https://github.com/agronholm/cbor2) | MIT | Reads passkey data. |
 | [py_webauthn](https://github.com/duo-labs/py_webauthn) | BSD-3-Clause | Checks passkeys when you create them and sign in. |
@@ -370,7 +385,7 @@ The app listens on `http://localhost:8000`. See [`.env.local.example`](.env.loca
 - Your links with Mealie and the supermarkets are stored encrypted in the database. MealieShopper does not keep store passwords or your delivery address.
 - A cooking timer notification goes through your browser's push service (Google, Apple, Mozilla or Microsoft), encrypted: it only sees that there is a message. See the [user guide](docs/handleiding.en.md#cooking-from-a-recipe).
 - An AI assistant you connect yourself (MCP) reads only in your name and with your rights.
-- You log in with a passkey, or with a password (scrypt, at least 10 characters) and optional two-step verification; after 5 failed attempts per IP address, logging in is blocked for 15 minutes. Everything about logging in, users and the AI connection is in the [user guide](docs/handleiding.en.md#security).
+- You log in with a passkey, a password (scrypt, at least 10 characters) with optional two-step verification, or an explicitly linked OIDC account. Local sign-in is blocked for 15 minutes after 5 failed attempts per IP address. OIDC never changes local roles or links accounts automatically by email. Everything about logging in, users and the AI connection is in the [user guide](docs/handleiding.en.md#security); OIDC setup is under [Signing in with OIDC](docs/handleiding.en.md#signing-in-with-oidc).
 - As long as no login method is set up, whoever opens the address first can claim the installation. Do the first start on a network you trust, or right after the container is running.
 - The IP address used for the block after failed attempts comes from `X-Forwarded-For` of your reverse proxy (one hop). So don't put MealieShopper directly on the internet, but behind a proxy that sets that header itself.
 - Passkeys need a domain name and HTTPS. Then set `RP_ID` (the host name only) and `RP_ORIGINS` (the full address), see [`.env.unraid.example`](.env.unraid.example).

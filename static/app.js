@@ -360,21 +360,27 @@ function renderAuthState() {
     $("#login-form").hidden = !methods.password || mfaStep;
     $("#mfa-form").hidden = !mfaStep;
     $("#login-passkey-box").hidden = !methods.passkey || mfaStep;
-    $("#login-or").hidden = !(methods.passkey && methods.password);
+    $("#login-oidc-box").hidden = !methods.oidc || mfaStep;
+    $("#login-oidc").textContent = t("oidc.login", { provider: auth.oidc?.providerName || "OIDC" });
+    $("#login-or").hidden = mfaStep || !methods.password || !methods.passkey;
     $("#auth-title").textContent = mfaStep ? t("gate.title.mfa") : t("gate.title.login");
     $("#auth-description").textContent = mfaStep
       ? t("gate.desc.mfa")
-      : methods.password && methods.passkey
+      : methods.oidc
+        ? t("oidc.login_help")
+        : methods.password && methods.passkey
         ? t("gate.desc.both")
         : methods.password
           ? t("gate.desc.password")
           : t("gate.desc.passkey");
     const unavailable = webauthnUnavailableReason();
     $("#login-passkey").disabled = Boolean(unavailable);
-    if (unavailable && methods.passkey && !methods.password) message("#auth-message", unavailable);
+    if (unavailable && methods.passkey && !methods.password && !methods.oidc) message("#auth-message", unavailable);
+    if (auth.oidcFeedback) message("#auth-message", auth.oidcFeedback);
   }
   if (typeof renderOnboarding === "function") renderOnboarding();
   if (typeof renderSecurityPanel === "function") renderSecurityPanel();
+  if (typeof renderOidcProfile === "function") renderOidcProfile();
   if (typeof renderInviteGate === "function") renderInviteGate();
   if (typeof applyRole === "function") applyRole();
   if (typeof renderUpdate === "function") renderUpdate();
@@ -469,7 +475,8 @@ function refreshLinkStatuses() {
 // vorige, en kwam /api/offers pas na vier rondes van de browser naar de server.
 async function refreshAuthStatus() {
   const onboarding = typeof loadOnboardingStatus === "function" ? loadOnboardingStatus() : null;
-  state.auth = await jsonFetch("/api/auth/status");
+  const oidcError = new URL(window.location.href).searchParams.get("oidcError");
+  state.auth = await jsonFetch("/api/auth/status" + (oidcError ? "?oidcError=" + encodeURIComponent(oidcError) : ""));
   if (typeof appearanceFromProfile === "function") appearanceFromProfile(); // de weergave van deze gebruiker
   await onboarding; // vangt zelf zijn fouten af
   renderAuthState();
