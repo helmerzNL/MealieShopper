@@ -1,5 +1,9 @@
 // Teksten (en). Eén tekst per regel; {naam} wordt bij het gebruik vervangen.
 I18N.add("en", {
+  "connector.banner": "{store}: the supermarket connector is not working properly. {problem}",
+  "connector.auth": "The saved login has expired or was refused. Ask the administrator to link again under Settings > Link.",
+  "connector.unreachable": "The supermarket cannot be reached or is taking too long to respond. Try again later.",
+  "connector.unavailable": "A request to the supermarket failed. There may be an outage, a network block or an API change. Try again later; if this persists, ask the administrator to check the link.",
   "oidc.title": "Sign in with OIDC",
   "oidc.login": "Sign in with {provider}",
   "oidc.login_help": "Sign in with your provider, or use your local password or passkey.",

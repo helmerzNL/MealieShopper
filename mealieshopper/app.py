@@ -34,6 +34,7 @@ from . import (
     cart_memory,
     compression,
     compute,
+    connector_status,
     crisp,
     crisp_orders,
     deals,
@@ -342,6 +343,12 @@ def create_app() -> Quart:
     @app.get("/api/about")
     async def about_info():
         return jsonify(await about.about())
+
+    @app.get("/api/connectors/status")
+    async def connectors_status():
+        response = jsonify(connector_status.status())
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     # Alleen de beheerder: /api/update staat in auth.ADMIN_PREFIXES.
     @app.get("/api/update")

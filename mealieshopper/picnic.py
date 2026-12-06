@@ -25,7 +25,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import auth, deals, http_client, tasks
+from . import auth, connector_status, deals, http_client, tasks
 from .i18n import tr
 from .packs import MAX_CART_QUANTITY as MAX_QUANTITY
 from .packs import assess_packs, normalize_quantity
@@ -71,7 +71,7 @@ def base_url() -> str:
 
 
 def _not_linked() -> RuntimeError:
-    return RuntimeError(
+    return connector_status.NotLinked(
         tr(
             "Picnic account niet gekoppeld. De beheerder koppelt het bij Instellingen > Koppelen > Picnic.",
             "Picnic account not linked. The admin links it under Settings > Link > Picnic.",
@@ -142,6 +142,7 @@ async def _authed(method: str, path: str, *, body: Any = None, text: bool = Fals
     return await tasks.shielded(_authed_call(method, path, token, body, text))
 
 
+@connector_status.observe("picnic", "api", authenticated=True, auth_errors=(PicnicAuthError,))
 async def _authed_call(method: str, path: str, token: str, body: Any, text: bool) -> Any:
     """Een verzoek met de auth-key `token`, en de nieuwe key bewaren als Picnic er een teruggaf."""
     try:
@@ -240,6 +241,7 @@ async def _two_factor(path: str, body: dict[str, Any], *, token: str | None = No
 async def unlink() -> dict[str, Any]:
     await auth.delete_secret(AUTH_KEY_SECRET)
     await auth.delete_secret(PENDING_SECRET)
+    connector_status.unlinked("picnic")
     return {"connected": False}
 
 
@@ -871,6 +873,7 @@ async def _walk_offer_pages(reference: str, strict: bool, errors: list[str]) -> 
     return found
 
 
+@connector_status.observe("picnic", "offers", authenticated=True, auth_errors=(PicnicAuthError,))
 async def get_offers() -> list[dict[str, Any]]:
     """De aanbiedingen van Picnic. Vraagt een gekoppeld Picnic-account."""
     if not await configured_auth_key():

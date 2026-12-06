@@ -35,6 +35,7 @@ from . import (
     aldi,
     auth,
     compute,
+    connector_status,
     crisp,
     deals,
     jumbo,
@@ -671,7 +672,12 @@ async def sync(store: Any) -> dict[str, Any]:
     fetch = FETCHERS.get(store)
     if not fetch:
         raise ValueError(tr("Aanbiedingen van deze winkel zijn nog niet beschikbaar", "Offers from this store are not available yet"))
-    offers = await fetch()
+    offers = await connector_status.observe(
+        store,
+        "offers",
+        authenticated=store in {"picnic", "jumbo", "crisp"},
+        auth_errors=(picnic.PicnicAuthError, jumbo.JumboAuthError, crisp.CrispAuthError),
+    )(fetch)()
     personal, personal_error = await _fetch_personal(store)
     if personal is None:
         personal = await _previous_personal(store)

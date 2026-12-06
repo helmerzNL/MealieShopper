@@ -2,6 +2,18 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.6
+
+*English summary: Detected supermarket connector failures now appear in a persistent web banner for all signed-in users. One banner per store names the problem and suggests relinking or retrying later. It covers requests and offer synchronization, including background runs, without exposing upstream responses or account data. Repeated failures do not repeat the banner; successful requests to the affected part remove it, and public AH requests do not hide expired account links. No push notifications or extra health probes are sent.*
+
+### Nieuw in 4.33.6
+
+Issue: [#354](https://github.com/helmerzNL/MealieShopper/issues/354).
+
+- **Zichtbare supermarktstoringen op alle schermen.** Een blijvende webmelding noemt de winkel en geeft een begrijpelijke herstelactie: opnieuw koppelen bij een geweigerde login, of later opnieuw proberen bij een onbereikbare supermarkt of mislukte aanvraag. Ook fouten in de dagelijkse aanbiedingenronde van AH, Picnic, Jumbo, Crisp, Lidl en Aldi worden zichtbaar.
+- **Geen stroom identieke meldingen.** Per winkel staat hooguit een melding. De status wordt na winkelacties en iedere 30 seconden in een zichtbaar tabblad opgehaald; de controle doet zelf geen extra verzoeken aan de supermarkt. Herstel van het getroffen onderdeel verwijdert de melding. Openbare AH-data verbergt geen verlopen accountkoppeling; ontkoppelen ruimt alleen accountmeldingen op.
+- Nederlandse en Engelse teksten en handleidingen zijn bijgewerkt. De status bevat alleen de winkel en veilige foutcategorieen, geen antwoorden, tokens of persoonsgegevens, en is alleen met de bestaande app-toegang bereikbaar. Na een herstart wordt een storing bij de volgende mislukte actie opnieuw vastgesteld. Er worden geen pushberichten verstuurd.
+
 ## v4.33.5
 
 *English summary: The cold-offers and bulk shared-price volume checks now use production's startup GC freeze too. The bulk-write check waits for the existing background drain before asserting that the read model is ready, and measures that drain with the same 100 ms event-loop guard. Requests still re-index at most 2048 products themselves; no application behavior or limits change.*
