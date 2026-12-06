@@ -18,6 +18,7 @@ STATIC = ROOT / "static"
 HTML = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
 SOURCES = {
     "app.js": (STATIC / "app.js").read_text(encoding="utf-8"),
+    "connectors.js": (STATIC / "connectors.js").read_text(encoding="utf-8"),
     "recipe_view.js": (STATIC / "recipe_view.js").read_text(encoding="utf-8"),
     "recipe_nav.js": (STATIC / "recipe_nav.js").read_text(encoding="utf-8"),
     "plan_drag.js": (STATIC / "plan_drag.js").read_text(encoding="utf-8"),

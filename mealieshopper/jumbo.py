@@ -29,7 +29,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from . import auth, deals, http_client, tasks
+from . import auth, connector_status, deals, http_client, tasks
 from .ah import extract_oauth_code, has_oauth_code_param
 from .i18n import tr
 from .packs import assess_packs, normalize_quantity
@@ -90,7 +90,7 @@ def _cached_access_token() -> str:
 
 
 def _not_linked() -> RuntimeError:
-    return RuntimeError(
+    return connector_status.NotLinked(
         tr(
             "Jumbo account niet gekoppeld. De beheerder koppelt het bij Instellingen > Koppelen > Jumbo.",
             "Jumbo account not linked. The admin links it under Settings > Link > Jumbo.",
@@ -193,7 +193,12 @@ async def _auth_post(payload: dict[str, str]) -> dict[str, Any]:
                 )
             )
         raise RuntimeError(f"{response.status_code}: {detail}")
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError(tr("Jumbo gaf een antwoord in een onbekend formaat", "Jumbo returned an answer in an unknown format")) from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(tr("Jumbo gaf een antwoord in een onbekend formaat", "Jumbo returned an answer in an unknown format"))
     if not data.get("access_token"):
         raise RuntimeError(tr("Jumbo gaf geen toegangstoken terug", "Jumbo returned no access token"))
     return data
@@ -286,6 +291,7 @@ async def unlink() -> dict[str, Any]:
     await auth.delete_secret(REFRESH_SECRET)
     await auth.delete_secret(PENDING_SECRET)
     _access_cache.update(token="", expires_at=0.0)
+    connector_status.unlinked("jumbo")
     return {"connected": False}
 
 
@@ -372,6 +378,7 @@ class JumboPersistedQueryError(JumboSchemaError):
     """Jumbo kent de hash van een opgeslagen query niet (meer): de website is waarschijnlijk vernieuwd."""
 
 
+@connector_status.observe("jumbo", "api", authenticated=True, auth_errors=(JumboAuthError,))
 async def _graphql(
     query: str | None,
     variables: dict[str, Any] | None,
@@ -408,6 +415,8 @@ async def _graphql(
             body = response.json()
         except ValueError:
             raise _blocked("geen JSON terug / no JSON back") from None
+        if not isinstance(body, dict):
+            raise _blocked("onbekend antwoord / unknown response")
         errors = body.get("errors") or []
         if errors and attempt == 0 and _looks_like_auth_failure(errors):
             continue
@@ -549,6 +558,7 @@ def products_from_search(data: Any) -> list[dict[str, Any]]:
     return [p for p in products if p]
 
 
+@connector_status.observe("jumbo", "api", authenticated=True, auth_errors=(JumboAuthError,))
 async def _search_data(term: str) -> dict[str, Any]:
     """Het ruwe antwoord van een zoekopdracht, met de terugvalstappen van de zoekquery."""
     global _search_variant, _promo_dates
@@ -681,6 +691,7 @@ def offers_in_search(data: Any) -> list[dict[str, Any]]:
     return [offer for offer in offers if offer]
 
 
+@connector_status.observe("jumbo", "offers", authenticated=True, auth_errors=(JumboAuthError,))
 async def get_offers() -> list[dict[str, Any]]:
     """De aanbiedingen die Jumbo bij de gangbare zoektermen laat zien. Vraagt een gekoppeld Jumbo-account."""
     errors: list[Exception] = []
@@ -701,7 +712,7 @@ async def get_offers() -> list[dict[str, Any]]:
         for offer in offers:
             found.setdefault(offer["id"], offer)
     if not found and errors:
-        raise RuntimeError(str(errors[0])[:300])
+        raise RuntimeError(str(errors[0])[:300]) from errors[0]
     return list(found.values())
 
 
@@ -873,6 +884,7 @@ MAX_LIST_PRODUCTS = 30  # zoveel producten per synchronisatie ophalen voor titel
 _working_variant: dict[str, int] = {}
 
 
+@connector_status.observe("jumbo", "api", authenticated=True, auth_errors=(JumboAuthError,))
 async def _graphql_variants(operation: str, queries: tuple[str, ...], variables: dict[str, Any] | None, client: str) -> dict[str, Any]:
     """Probeer de varianten van een query na elkaar; onthoud welke werkte (Jumbo's schema is niet gedocumenteerd)."""
     last: Exception | None = None
@@ -1003,6 +1015,7 @@ _persisted_route: dict[str, tuple[str, str]] = {}
 _LIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+@connector_status.observe("jumbo", "api", authenticated=True, auth_errors=(JumboAuthError,))
 async def _persisted_query(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
     extensions = {"persistedQuery": {"version": 1, "sha256Hash": PERSISTED_QUERIES[operation]}}
     known = _persisted_route.get(operation)
