@@ -674,7 +674,7 @@ class ExploreTest(TempDataDirTest):
         def fake(method, path, body=None, text=False):
             if path.startswith("/pages/search-page-results"):
                 return page
-            if path == "/lists":
+            if path.startswith("/suggest"):
                 raise RuntimeError("404: niet gevonden")
             return replies.get(path, {})
 
@@ -683,7 +683,7 @@ class ExploreTest(TempDataDirTest):
             report = run(picnic_explore.explore())
         names = [probe["name"] for probe in report["probes"]]
         self.assertTrue(any("product-details-page-root" in name for name in names))
-        self.assertFalse(next(p for p in report["probes"] if "lists" in p["name"])["ok"])
+        self.assertFalse(next(p for p in report["probes"] if "suggest" in p["name"])["ok"])
         for secret in ("Jan", "Hoofdstraat", "Geheime", "s1"):
             self.assertNotIn(secret, json.dumps(report), secret)
 
@@ -1286,7 +1286,7 @@ class RecipeExploreTest(TempDataDirTest):
                 return "RSC-tekst met SELLING_GROUP en Geheime pasta"
             if path == "/pages/favorites-deep-dive-page-content":
                 return {"body": {"children": []}}
-            if path.startswith("/pages/") or path in ("/lists", "/my_store"):
+            if path.startswith("/pages/"):
                 raise RuntimeError('404: {"error": "geheim"}')
             return {}
 

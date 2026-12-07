@@ -729,10 +729,14 @@ async def get_favorites(budget: int | None = None, refresh: bool = False) -> dic
 # (de tab Ontdek): bij sommige producttegels staat een kortingtekst ernaast ("1+1 gratis", "20% korting", "2 voor €5"), en onder
 # *Acties van de week* staan kaarten per merk of productgroep die een eigen pagina openen (`promo-group-deep-dive`) met alle
 # producten van die actie. We lezen beide; wat op een pagina staat die niet over aanbiedingen gaat telt alleen met zo'n teken.
+# De kop *Acties van de week >* op Ontdek opent de pagina met alle acties, `promo-page-root`; die gaat wel helemaal over aanbiedingen.
 
 _OFFER_WORDS = re.compile(r"aanbied|deal|promo|actie|korting|offer|bonus|sale", re.I)
 _HOME_WORDS = re.compile(r"home|ontdek|discover", re.I)
-OFFER_FALLBACKS = ("deals-page-root", "promotions-page-root", "promotions-page")
+# De pagina van de acties, voor als de tabbalk er geen heeft (die van het rapport van 7 december 2026 had er geen). De gokken `deals-page-root`,
+# `promotions-page-root` en `promotions-page` die hier tot 4.33.7 stonden bestaan niet: bij elke ronde 404, en in het rapport van de
+# verkenner drie routes die "niet werken" (#362, 7 december 2026).
+OFFER_FALLBACKS = ("promo-page-root",)
 HOME_FALLBACK = "home_page_root"
 MAX_OFFER_PAGES = 40
 OFFER_PAGE_DELAY = 0.15  # seconden tussen de pagina's, zodat we Picnic niet overspoelen

@@ -38,6 +38,7 @@ import test_loose_names  # idem: de opzet van de losse aankoopnamen
 import test_marleyspoon  # idem: de receptpagina van Marley Spoon
 import test_offers  # idem: de opzet van de receptvoorstellen
 import test_offers_scan_js  # idem: de Node-opbouw van offers.js
+import test_offers_stores  # idem: de pagina's met producttegels van Picnic
 import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeelde keuzelijst
 import test_picnic  # idem: de opzet van de Picnic-login
 import test_price_archive
@@ -65,6 +66,7 @@ from mealieshopper import (
     offers,
     offers_schedule,
     picnic,
+    picnic_explore,
     price_archive,
     price_archive_tidy,
     price_import,
@@ -2892,3 +2894,90 @@ class PicnicDeviceIdTest(test_picnic.TempDataDirTest):
             with self.assertRaises(picnic.PicnicBlockedError) as caught:
                 run(picnic.login("jan@example.com", "goed"))
         self.assertIn("nieuwere versie van MealieShopper", str(caught.exception))
+
+
+class PicnicRoutesReportTest(test_picnic.TempDataDirTest):
+    """Een Picnic zoals het rapport van de verkenner van 7 december 2026 het liet zien: de pagina van de acties heet `promo-page-root`,
+    en de gokken `deals-page-root`, `promotions-page-root` en `promotions-page`, `/lists` en `/my_store` geven 404."""
+
+    DEAD = ("/pages/deals-page-root", "/pages/promotions-page-root", "/pages/promotions-page", "/lists", "/my_store")
+    EXISTING = (  # pagina's die het rapport wel kon lezen, hier zonder inhoud
+        "product-details-page-root",
+        "saved-deep-dive-page-content",
+        "cookbook-page-content",
+        "meals-page-root",
+        "meals-purchase-page-root",
+    )
+    TABS: ClassVar[list[dict[str, Any]]] = [
+        {"id": "home-tab", "tab_type": "PAGE", "title": "Ontdek", "target": {"type": "PICNIC_PAGE_REFERENCE", "reference": "home_page_root"}},
+        {"id": "meals-page", "tab_type": "PAGE", "title": "Koken", "target": {"type": "PICNIC_PAGE_REFERENCE", "reference": "meals-page-root"}},
+        {"id": "legacy-cart", "tab_type": "CART", "title": "Mandje"},
+    ]
+
+    def setUp(self) -> None:
+        super().setUp()
+        run(picnic.save_auth_key("key"))
+        delay: Any = mock.patch.object(picnic, "OFFER_PAGE_DELAY", 0)
+        delay.start()
+        self.addCleanup(delay.stop)
+        self.asked: list[str] = []
+        pages: dict[str, Any] = {
+            # De startpagina verwijst met `nl.picnic-supermarkt://` naar de pagina van de acties, zoals de kop *Acties van de week >*.
+            "home_page_root": {"body": {"children": [{"target": "nl.picnic-supermarkt://store/page;id=promo-page-root"}]}},
+            "promo-page-root": test_offers_stores.page(
+                test_offers_stores.tile("s1", "Kaas", 299, 399, "2e halve prijs"), links=["promo-group-deep-dive,promo_group_id=g1"]
+            ),
+            "promo-group-deep-dive?promo_group_id=g1": test_offers_stores.page(test_offers_stores.tile("s2", "Brood", 99, 149, "1+1 gratis")),
+        }
+
+        def authed(method: str, path: str, **kwargs: Any) -> Any:
+            self.asked.append(path)
+            if path == "/bootstrap":
+                return {"tabs": self.TABS}
+            if path.startswith("/pages/search-page-results"):
+                return test_picnic.search_page(test_picnic.tile("s1", "Melk", "1 l", 129))
+            if path.startswith("/pages/"):
+                reference: str = path.split("/pages/", 1)[1]
+                if reference in pages:
+                    return pages[reference]
+                if reference.split("?")[0] in PicnicRoutesReportTest.EXISTING:
+                    return {"body": {}}
+            if path == "/deliveries/summary":
+                return []
+            if path in ("/user", "/cart") or path.startswith("/suggest"):
+                return {} if path != "/suggest?search_term=melk" else [{"id": "x", "suggestion": "melk", "type": "SEARCH_SUGGESTION"}]
+            raise RuntimeError('404: {"error": {"code": "NOT_FOUND", "message": "geheim"}}')
+
+        patcher: Any = mock.patch.object(picnic, "_authed", side_effect=authed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_2026_12_07_the_picnic_check_no_longer_lists_routes_that_do_not_exist(self) -> None:
+        # Melding #362 (reactie van 7 december 2026): na het koppelen meldde Koppeling controleren "29 van 34 routes werken", en de
+        # eigenaar zag "31 van 36". De vijf die faalden bestaan bij Picnic niet: drie gokken voor een aanbiedingenpagina (404), en
+        # `/lists` en `/my_store` (404). De echte pagina met de acties, `promo-page-root`, stond in het rapport alleen als gevolgde
+        # verwijzing. Nu is zij de pagina voor de aanbiedingen en vraagt de app de gokken niet meer.
+        report: dict[str, Any] = run(picnic_explore.explore())
+        failed: list[str] = [probe["name"] for probe in report["probes"] if not probe["ok"]]
+        self.assertEqual(failed, [], "elke route die het rapport vraagt, werkt")
+        self.assertEqual(report["ok"], len(report["probes"]))
+        for path in self.DEAD:
+            self.assertNotIn(path, self.asked)
+        names: list[str] = [probe["name"] for probe in report["probes"]]
+        self.assertIn("aanbiedingen: GET pages/promo-page-root", names)
+        self.assertEqual(
+            names.count("aanbiedingen: GET pages/promo-page-root"), 1, "een pagina die al in de lijst staat, wordt niet nog eens gevolgd"
+        )
+        # Het rapport van 7 december liet "verwijzingen over aanbiedingen" leeg op de startpagina: de kaarten verwijzen met `nl.picnic-supermarkt://`.
+        home: dict[str, Any] = next(probe for probe in report["probes"] if probe["name"] == "aanbiedingen: GET pages/home_page_root")
+        self.assertTrue(any("promo-page-root" in link for link in home["info"]["verwijzingen over aanbiedingen"]), home["info"])
+        self.assertNotIn("geheim", json.dumps(report))
+
+    def test_2026_12_07_the_offers_start_on_the_page_of_the_promotions_and_ask_no_guessed_pages(self) -> None:
+        found: list[dict[str, Any]] = run(picnic.get_offers())
+        self.assertEqual(sorted(offer["id"] for offer in found), ["s1", "s2"], "de pagina zelf en de actie waar hij naar verwijst")
+        pages: list[str] = [path for path in self.asked if path.startswith("/pages/")]
+        self.assertEqual(pages[0], "/pages/promo-page-root", "geen gokken voor de echte pagina")
+        for path in self.DEAD:
+            self.assertNotIn(path, self.asked)
+        self.assertNotIn("/pages/home_page_root", self.asked, "de startpagina is alleen nog de laatste redding")

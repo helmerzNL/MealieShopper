@@ -205,13 +205,13 @@ class PicnicOffersTest(TempDataDirTest):
         self.assertNotIn("promo", found[0])
 
     def test_linked_pages_are_followed_and_fallback_names_are_tried(self):
-        pages = {"deals-page-root": page(links=["week-deals"]), "week-deals": page(tile("s1", "Kaas", 299, 399))}
+        pages = {"promo-page-root": page(links=["week-deals"]), "week-deals": page(tile("s1", "Kaas", 299, 399))}
         with self.serve(pages):
             found = run(picnic.get_offers())
         self.assertEqual([o["id"] for o in found], ["s1"])
 
     def test_a_page_without_promotion_markers_keeps_all_its_products(self):
-        pages = {"deals-page-root": page(tile("s1", "Kaas", 299), tile("s2", "Melk", 129))}
+        pages = {"promo-page-root": page(tile("s1", "Kaas", 299), tile("s2", "Melk", 129))}
         with self.serve(pages):
             self.assertEqual([o["id"] for o in run(picnic.get_offers())], ["s1", "s2"])
 
@@ -237,7 +237,7 @@ class PicnicOffersTest(TempDataDirTest):
             references = run(picnic.offer_references())
         self.assertEqual(references[-1], ("home_page_root", True))
         self.assertEqual([ref for ref, strict in references if strict], ["home_page_root"])
-        self.assertEqual([ref for ref, _ in references[:3]], list(picnic.OFFER_FALLBACKS))
+        self.assertEqual([ref for ref, _ in references[: len(picnic.OFFER_FALLBACKS)]], list(picnic.OFFER_FALLBACKS))
         with self.serve({}, []):
             self.assertEqual(run(picnic.offer_references())[-1], (picnic.HOME_FALLBACK, True))
 

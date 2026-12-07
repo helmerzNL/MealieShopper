@@ -2,6 +2,24 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.8
+
+*English summary: The Picnic link check no longer reports routes that Picnic does not have. After linking, "Check link" showed "29 of 34 routes work" (31 of 36 for the owner). The five that failed all answered 404 because they never existed: three guessed offers pages (`deals-page-root`, `promotions-page-root`, `promotions-page`) and the community routes `/lists` and `/my_store`. The link itself worked. The offers now start on the page that really holds the promotions, `promo-page-root` (opened by the *Deals of the week* heading on Discover), and the daily sync no longer asks the three guessed pages first. The explorer also reads the `nl.picnic-supermarkt://` links that the cards under *Deals* use, so the offers links of the home page are no longer empty, and it shows the fields of a recipe part on the recipe details page instead of an empty list. Linking, the basket, favorites and recipes are unchanged.*
+
+### Opgelost in 4.33.8
+
+Issue: [#362](https://github.com/helmerzNL/MealieShopper/issues/362) (reactie van 7 december 2026).
+
+- **Koppeling controleren meldt geen routes meer die Picnic niet heeft.** Na het koppelen stond er "29 van 34 routes werken", en bij de eigenaar "31 van 36". De vijf die faalden gaven alle vijf 404, omdat Picnic ze niet heeft: drie gokken voor een aanbiedingenpagina (`deals-page-root`, `promotions-page-root` en `promotions-page`) en de routes `/lists` en `/my_store` uit de community-libraries. De koppeling zelf werkte; het rapport vroeg alleen naar routes die niet bestaan. Die staan er niet meer in.
+- **De aanbiedingen beginnen op de pagina van de acties.** Het rapport liet zien waar Picnic ze wel heeft: `promo-page-root`, die de kop *Acties van de week* op Ontdek opent (bij de eigenaar 175 producten, waarvan 169 met een kortingteken). Daar begint de ronde nu mee, met de actiepagina's waar die naar verwijst; de startpagina is alleen nog de laatste redding. De ronde vraagt de drie gokpagina's niet meer: drie verzoeken met een 404 minder bij elke synchronisatie.
+- **De verkenner leest ook de verwijzingen van de kaarten onder *Acties*.** Die staan als `nl.picnic-supermarkt://store/page;id=...`, en het rapport kende alleen `picnic://`, waardoor "verwijzingen over aanbiedingen" op de startpagina leeg bleef. Een pagina die al een eigen regel in het rapport heeft, komt er niet nog een keer in als gevolgde verwijzing. Bij de receptdetails toonde het rapport een lege lijst voor de onderdelen van een receptonderdeel; nu kijkt het naar het eerste onderdeel met opmaak.
+- Geen wijziging aan koppelen, het mandje, de favorieten of de recepten. De handleiding (NL en EN) noemt nu de pagina van de acties als bron van de Picnic-aanbiedingen.
+
+### Tests in 4.33.8
+
+- `tests/test_reported_bugs.py`: een Picnic zoals in het rapport van 7 december 2026. Elke route die het rapport vraagt werkt, de vijf routes worden niet meer gevraagd, de aanbiedingen beginnen op `promo-page-root`, en de verwijzing van de startpagina naar die pagina staat in het rapport. De tests falen op 4.33.7, met precies die vijf routes.
+- `tests/test_picnic_explore.py`, `tests/test_picnic.py` en `tests/test_offers_stores.py`: een mislukte probe is nu `/suggest`, en de aanbiedingenpagina heet `promo-page-root`.
+
 ## v4.33.7
 
 *English summary: Linking Picnic failed for every installation with a bare 403 page, whatever the network. Picnic now refuses the fixed device id that every MealieShopper installation sent. Each installation now creates its own random device id on the first Picnic request and keeps it; it stays with the installation and is not part of a backup. The message for a bare 403 no longer blames only the network. `connectors.js` now loads after `shopping.js`, which makes the `beta` test run pass again without changing behavior.*
