@@ -39,6 +39,7 @@ import test_marleyspoon  # idem: de receptpagina van Marley Spoon
 import test_offers  # idem: de opzet van de receptvoorstellen
 import test_offers_scan_js  # idem: de Node-opbouw van offers.js
 import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeelde keuzelijst
+import test_picnic  # idem: de opzet van de Picnic-login
 import test_price_archive
 import test_price_import  # idem
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
@@ -52,6 +53,7 @@ from mealieshopper import (
     ah_price_index,
     assets,
     auth,
+    backup,
     deals,
     image_cache,
     jumbo,
@@ -62,6 +64,7 @@ from mealieshopper import (
     offer_ranking,
     offers,
     offers_schedule,
+    picnic,
     price_archive,
     price_archive_tidy,
     price_import,
@@ -2858,3 +2861,34 @@ class MarleySpoonRecipeOnTheNextSiteTest(test_marleyspoon.TempDataDirTest):
         with served(side_effect=test_marleyspoon.detail_requests()) as ask:  # de oude vorm blijft werken
             self.assertEqual(run(marleyspoon.get_recipe(test_marleyspoon.SLUG))["minutes"], 30)
         self.assertEqual(len(ask.calls), 2)
+
+
+class PicnicDeviceIdTest(test_picnic.TempDataDirTest):
+    def test_2026_12_06_every_installation_sends_picnic_its_own_device_id(self) -> None:
+        # Melding #362: "Picnic koppelen geeft 403 door de vaste x-picnic-did-header, niet door het netwerk" (4.33.6). Elke installatie
+        # stuurde hetzelfde apparaat-id 598F770380CA54B6 mee, en dat weert Picnic sinds december 2026 met een kale 403-pagina, vanaf
+        # elk netwerk. Zonder dat id, of met een ander, komt de login gewoon bij Picnic aan. Nu maakt elke installatie een eigen id
+        # en houdt dat vast; de melding bij een kale 403 noemt niet meer alleen het netwerk.
+        refused: httpx.Response = test_picnic.response({"error": {"code": "AUTH_INVALID_CRED", "message": "nope"}}, status=401)
+        with served(return_value=refused) as ask:
+            for _ in range(2):
+                with self.assertRaises(picnic.PicnicAuthError):
+                    run(picnic.login("jan@example.com", "fout"))
+        sent: set[str] = {call.request.headers[picnic.DEVICE_HEADER] for call in ask.calls}
+        self.assertEqual(len(sent), 1, "elke aanvraag hetzelfde id")
+        device: str = sent.pop()
+        self.assertRegex(device, r"^[0-9A-F]{16}$", "zoals de Picnic-app het stuurt")
+        self.assertNotEqual(device, "598F770380CA54B6", "niet meer het vaste id dat Picnic weert")
+        self.assertNotIn(picnic.DEVICE_HEADER, picnic.HEADERS)
+        picnic._device_ids.clear()  # zoals na een herstart: het id komt uit de database
+        self.assertEqual(run(picnic.device_id()), device)
+        self.assertEqual(run(auth.get_setting(picnic.SETTING_DEVICE_ID)), device)
+        self.assertNotIn(picnic.SETTING_DEVICE_ID, backup.SECRET_KEYS, "hoort bij deze installatie, niet in de back-up")
+        self.assertNotIn(picnic.SETTING_DEVICE_ID, backup.PLAIN_SETTINGS)
+        with tempfile.TemporaryDirectory() as other, mock.patch.dict(os.environ, {"MEALIESHOPPER_DATA_DIR": other}):
+            run(auth.init_db())
+            self.assertNotEqual(run(picnic.device_id()), device, "een andere installatie, een ander id")
+        with served(return_value=test_picnic.blocked_page()):
+            with self.assertRaises(picnic.PicnicBlockedError) as caught:
+                run(picnic.login("jan@example.com", "goed"))
+        self.assertIn("nieuwere versie van MealieShopper", str(caught.exception))

@@ -2,6 +2,19 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.7
+
+*English summary: Linking Picnic failed for every installation with a bare 403 page, whatever the network. Picnic now refuses the fixed device id that every MealieShopper installation sent. Each installation now creates its own random device id on the first Picnic request and keeps it; it stays with the installation and is not part of a backup. The message for a bare 403 no longer blames only the network. `connectors.js` now loads after `shopping.js`, which makes the `beta` test run pass again without changing behavior.*
+
+### Opgelost in 4.33.7
+
+Issue: [#362](https://github.com/helmerzNL/MealieShopper/issues/362).
+
+- **Picnic koppelen lukt weer.** Elke installatie stuurde Picnic hetzelfde vaste apparaat-id (`x-picnic-did`), en dat weigert Picnic sinds kort met een kale 403-pagina, vanaf elk netwerk. Nu maakt elke installatie bij de eerste aanvraag aan Picnic een eigen, willekeurig id van 16 tekens, zoals de Picnic-app dat doet, en houdt dat daarna vast, ook na een herstart of ontkoppelen. Het hoort bij de installatie en gaat niet mee in de back-up.
+- **Een duidelijkere melding bij een 403 van Picnic.** De melding gaf alleen het netwerk de schuld. Nu noemt hij ook dat Picnic de manier van aanmelden niet meer kan herkennen, en dat je dan kijkt of er een nieuwere versie van MealieShopper is.
+- Een test in `tests/test_reported_bugs.py` bewaakt dat het vaste id niet terugkomt.
+- **De tests van `beta` slagen weer.** Sinds 4.33.6 stond `connectors.js` tussen `app.js` en `shopping.js`, en `tests/test_shopping_js.py` eist dat `shopping.js` direct na `app.js` laadt. `connectors.js` laadt nu na `shopping.js`; de app roept het pas na het laden van de pagina aan, dus er verandert niets aan de werking.
+
 ## v4.33.6
 
 *English summary: Detected supermarket connector failures now appear in a persistent web banner for all signed-in users. One banner per store names the problem and suggests relinking or retrying later. It covers requests and offer synchronization, including background runs, without exposing upstream responses or account data. Repeated failures do not repeat the banner; successful requests to the affected part remove it, and public AH requests do not hide expired account links. No push notifications or extra health probes are sent.*
