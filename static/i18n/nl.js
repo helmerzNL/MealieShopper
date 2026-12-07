@@ -1,5 +1,9 @@
 // Teksten (nl). Eén tekst per regel; {naam} wordt bij het gebruik vervangen.
 I18N.add("nl", {
+  "connector.banner": "{store}: de supermarktkoppeling werkt niet goed. {problem}",
+  "connector.auth": "De opgeslagen login is verlopen of geweigerd. Vraag de beheerder om opnieuw te koppelen bij Instellingen > Koppelen.",
+  "connector.unreachable": "De supermarkt is niet bereikbaar of antwoordt te laat. Probeer het later opnieuw.",
+  "connector.unavailable": "Een aanvraag bij de supermarkt is mislukt. Mogelijk is er een storing, blokkade of gewijzigde API. Probeer het later opnieuw; blijft dit gebeuren, laat de beheerder de koppeling controleren.",
   "oidc.title": "Inloggen via OIDC",
   "oidc.login": "Inloggen via {provider}",
   "oidc.login_help": "Log in via je provider, of gebruik je lokale wachtwoord of passkey.",

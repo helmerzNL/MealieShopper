@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlencode, urlparse
 
 import httpx
 
-from . import auth, deals, http_client, nutrition, recipe_diet, tasks
+from . import auth, connector_status, deals, http_client, nutrition, recipe_diet, tasks
 from .i18n import tr
 from .packs import (  # noqa: F401 - blijft hier bereikbaar voor bestaande aanroepers
     LARGE_PACK_COUNT,
@@ -390,6 +390,7 @@ def _reject_if_token(status: int, body: str, token: str | None, message: str) ->
         raise TokenRejected(message)
 
 
+@connector_status.observe("ah", "public")
 async def _anonymous(call: Callable[[str], Awaitable[T]]) -> T:
     """`call(token)` met het anonieme token. Weigert AH dat token, dan één keer opnieuw met een vers token."""
     token = await get_token()
@@ -422,7 +423,10 @@ async def _request_json(method: str, url: str, **kwargs: Any) -> Any:
         body = response.text[:500]
         _reject_if_token(response.status_code, body, _bearer(kwargs.get("headers")), f"{response.status_code}: {body}")
         raise AhHttpError(f"{response.status_code}: {body}", response.status_code)
-    return response.json()
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise RuntimeError(tr("AH gaf een antwoord in een onbekend formaat", "AH returned an answer in an unknown format")) from exc
 
 
 async def get_token() -> str:
@@ -454,6 +458,7 @@ async def get_user_token() -> str:
     return await tasks.shielded(_refresh_user_token())
 
 
+@connector_status.observe("ah", "authentication", authenticated=True, auth_errors=(TokenRejected,))
 async def _refresh_user_token() -> str:
     """Het gebruikerstoken vernieuwen met het refresh-token en het vervangen refresh-token bewaren, achter het slot."""
     global user_token_cache
@@ -463,7 +468,7 @@ async def _refresh_user_token() -> str:
             return cached  # een ander verzoek vernieuwde het net
         refresh_token: str = await configured_refresh_token()
         if not refresh_token:
-            raise RuntimeError(
+            raise connector_status.NotLinked(
                 tr(
                     "AH account niet gekoppeld. De beheerder koppelt het bij Instellingen > Koppelen > Albert Heijn.",
                     "AH account not linked. The admin links it under Settings > Link > Albert Heijn.",
@@ -507,6 +512,8 @@ async def unlink() -> dict[str, Any]:
     await auth.delete_secret("AH_REFRESH_TOKEN")
     user_token_cache = None
     from_environment = bool(environ.get("AH_REFRESH_TOKEN", "").strip())
+    if not from_environment:
+        connector_status.unlinked("ah", keep=("public", "offers"))
     return {"connected": from_environment, "fromEnvironment": from_environment}
 
 
@@ -583,6 +590,8 @@ def _cache_user_token(result: dict[str, Any]) -> None:
     global user_token_cache
     access: str = str(result.get("accessToken") or "")
     user_token_cache = TokenCache(token=access, expires_at=time.time() + max(0, int(result.get("expiresIn") or 3600) - 60)) if access else None
+    if access:
+        connector_status.recovered("ah", "authentication", authenticated=True)
 
 
 async def auth_status(verify: bool = False) -> dict[str, Any]:
@@ -610,6 +619,8 @@ async def _verify_stored_token() -> dict[str, Any]:
             await _store_rotated_refresh_token(token, result.get("refreshToken"))
             if result.get("accessToken"):
                 _cache_user_token(result)
+    if not result.get("ok"):
+        connector_status.failed("ah", "authentication")
     return {
         "connected": bool(result.get("ok")),
         "verified": True,
@@ -1328,6 +1339,7 @@ async def _bonus_from_search(term: str, token: str) -> list[dict[str, Any]]:
     return [product for product in products if product]
 
 
+@connector_status.observe("ah", "offers")
 async def get_bonus_products() -> list[dict[str, Any]]:
     """De aanbiedingen (AH Bonus): eerst de bonus per bonusperiode (GraphQL, deze en volgende week), anders de bonuspagina,
     anders zoekopdrachten met de bonusvlag. Werkt zonder AH-login.
@@ -1518,6 +1530,7 @@ async def _bonus_box_week(token: str, start: str, end: str, week: int | None) ->
     return bonus_box_in(data, start, end)
 
 
+@connector_status.observe("ah", "personal", authenticated=True, auth_errors=(TokenRejected,))
 async def get_bonus_box(today: date | None = None) -> list[dict[str, Any]]:
     """Je Bonus Box: de persoonlijke bonus van deze week en (vanaf vrijdag) volgende week, als producten met hun looptijd en `activated`.
     Vraagt de AH-koppeling: zonder koppeling een LookupError. Weigert AH het token, dan één keer opnieuw met een vers token."""
@@ -1563,7 +1576,10 @@ async def _graphql_partial(token: str, query: str, variables: dict[str, Any], wh
         message = f"{what} mislukt ({response.status_code}): {response.text[:200]}"
         _reject_if_token(response.status_code, _body(response), token, message)
         raise AhHttpError(message, response.status_code)  # met de status, zodat een aanroeper bij 403/429 kan stoppen
-    body = response.json()
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise RuntimeError(tr("AH gaf een antwoord in een onbekend formaat", "AH returned an answer in an unknown format")) from exc
     if not isinstance(body, dict):
         raise RuntimeError(f"{what} mislukt: onverwacht antwoord")
     errors = [error if isinstance(error, dict) else {"message": str(error)} for error in body.get("errors") or []]
@@ -1571,6 +1587,7 @@ async def _graphql_partial(token: str, query: str, variables: dict[str, Any], wh
     return (data if isinstance(data, dict) else {}), errors
 
 
+@connector_status.observe("ah", "account", authenticated=True, auth_errors=(TokenRejected,))
 async def _graphql(token: str, query: str, variables: dict[str, Any], what: str) -> dict[str, Any]:
     data, errors = await _graphql_partial(token, query, variables, what)
     if errors:
@@ -1604,6 +1621,7 @@ async def _get_favorite_lists_rest(token: str, product_id: int) -> list[dict[str
     ]
 
 
+@connector_status.observe("ah", "lists", authenticated=True, auth_errors=(TokenRejected,))
 async def get_favorite_lists(product_id: int = 1) -> list[dict[str, Any]]:
     token = await get_user_token()
     try:
@@ -1731,6 +1749,7 @@ async def _fetch_recipe_details(token: str, recipe_ids: list[int]) -> list[dict[
     return [normalized for rid in recipe_ids if (normalized := _normalize_recipe(rid))]
 
 
+@connector_status.observe("ah", "account", authenticated=True, auth_errors=(TokenRejected,))
 async def _graphql_variants(token: str, queries: tuple[str, ...], variables: dict[str, Any], what: str) -> dict[str, Any]:
     """Probeer query-varianten achter elkaar; de fouten van alle varianten staan in de melding."""
     errors: list[str] = []
@@ -1896,6 +1915,7 @@ async def _get_saved_recipes_api(page: int, size: int) -> dict[str, Any]:
     raise RuntimeError("; ".join(errors))
 
 
+@connector_status.observe("ah", "recipes", authenticated=True, auth_errors=(TokenRejected,))
 async def get_saved_recipes(page: int = 0, size: int = 50) -> dict[str, Any]:
     """Bewaarde recepten uit de receptencollectie van het AH-account (GraphQL)."""
     if not await configured_refresh_token():
@@ -1908,6 +1928,7 @@ async def get_saved_recipes(page: int = 0, size: int = 50) -> dict[str, Any]:
     return await _get_saved_recipes_api(page, size)
 
 
+@connector_status.observe("ah", "recipes", authenticated=True, auth_errors=(TokenRejected,))
 async def get_saved_recipe_groups() -> list[dict[str, Any]]:
     """De receptgroepen van het AH-account met hun receptnummers: `[{id, name, isDefault, recipeIds}]`."""
     if not await configured_refresh_token():
@@ -2021,6 +2042,7 @@ async def _planner_images(token: str, days: list[dict[str, Any]]) -> None:
             item["url"] = summary["url"]  # de link met de naam erin, als de planner geen slug gaf
 
 
+@connector_status.observe("ah", "planner", authenticated=True, auth_errors=(TokenRejected,))
 async def get_week_planner() -> dict[str, Any]:
     """De weekplanner van de AH-app: `{days: [{date, items}], incomplete}`, de dagen zoals AH ze geeft (vanaf vandaag).
 
@@ -2064,6 +2086,7 @@ async def get_week_planner() -> dict[str, Any]:
         return await fetch(await get_user_token())
 
 
+@connector_status.observe("ah", "basket", authenticated=True, auth_errors=(TokenRejected,))
 async def add_to_shopping_list(items: list[dict[str, Any]]) -> None:
     token = await get_user_token()
     # AH weigt hetzelfde product twee keer in één verzoek met een 409 ("Grocery items cannot be
@@ -2147,6 +2170,7 @@ def _text(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
+@connector_status.observe("ah", "account", authenticated=True, auth_errors=(TokenRejected,))
 async def _get_json(path: str, params: dict[str, Any] | None = None) -> Any:
     return await _request_json(
         "GET",

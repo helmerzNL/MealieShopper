@@ -2,6 +2,31 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.7
+
+*English summary: Linking Picnic failed for every installation with a bare 403 page, whatever the network. Picnic now refuses the fixed device id that every MealieShopper installation sent. Each installation now creates its own random device id on the first Picnic request and keeps it; it stays with the installation and is not part of a backup. The message for a bare 403 no longer blames only the network. `connectors.js` now loads after `shopping.js`, which makes the `beta` test run pass again without changing behavior.*
+
+### Opgelost in 4.33.7
+
+Issue: [#362](https://github.com/helmerzNL/MealieShopper/issues/362).
+
+- **Picnic koppelen lukt weer.** Elke installatie stuurde Picnic hetzelfde vaste apparaat-id (`x-picnic-did`), en dat weigert Picnic sinds kort met een kale 403-pagina, vanaf elk netwerk. Nu maakt elke installatie bij de eerste aanvraag aan Picnic een eigen, willekeurig id van 16 tekens, zoals de Picnic-app dat doet, en houdt dat daarna vast, ook na een herstart of ontkoppelen. Het hoort bij de installatie en gaat niet mee in de back-up.
+- **Een duidelijkere melding bij een 403 van Picnic.** De melding gaf alleen het netwerk de schuld. Nu noemt hij ook dat Picnic de manier van aanmelden niet meer kan herkennen, en dat je dan kijkt of er een nieuwere versie van MealieShopper is.
+- Een test in `tests/test_reported_bugs.py` bewaakt dat het vaste id niet terugkomt.
+- **De tests van `beta` slagen weer.** Sinds 4.33.6 stond `connectors.js` tussen `app.js` en `shopping.js`, en `tests/test_shopping_js.py` eist dat `shopping.js` direct na `app.js` laadt. `connectors.js` laadt nu na `shopping.js`; de app roept het pas na het laden van de pagina aan, dus er verandert niets aan de werking.
+
+## v4.33.6
+
+*English summary: Detected supermarket connector failures now appear in a persistent web banner for all signed-in users. One banner per store names the problem and suggests relinking or retrying later. It covers requests and offer synchronization, including background runs, without exposing upstream responses or account data. Repeated failures do not repeat the banner; successful requests to the affected part remove it, and public AH requests do not hide expired account links. No push notifications or extra health probes are sent.*
+
+### Nieuw in 4.33.6
+
+Issue: [#354](https://github.com/helmerzNL/MealieShopper/issues/354).
+
+- **Zichtbare supermarktstoringen op alle schermen.** Een blijvende webmelding noemt de winkel en geeft een begrijpelijke herstelactie: opnieuw koppelen bij een geweigerde login, of later opnieuw proberen bij een onbereikbare supermarkt of mislukte aanvraag. Ook fouten in de dagelijkse aanbiedingenronde van AH, Picnic, Jumbo, Crisp, Lidl en Aldi worden zichtbaar.
+- **Geen stroom identieke meldingen.** Per winkel staat hooguit een melding. De status wordt na winkelacties en iedere 30 seconden in een zichtbaar tabblad opgehaald; de controle doet zelf geen extra verzoeken aan de supermarkt. Herstel van het getroffen onderdeel verwijdert de melding. Openbare AH-data verbergt geen verlopen accountkoppeling; ontkoppelen ruimt alleen accountmeldingen op.
+- Nederlandse en Engelse teksten en handleidingen zijn bijgewerkt. De status bevat alleen de winkel en veilige foutcategorieen, geen antwoorden, tokens of persoonsgegevens, en is alleen met de bestaande app-toegang bereikbaar. Na een herstart wordt een storing bij de volgende mislukte actie opnieuw vastgesteld. Er worden geen pushberichten verstuurd.
+
 ## v4.33.5
 
 *English summary: The cold-offers and bulk shared-price volume checks now use production's startup GC freeze too. The bulk-write check waits for the existing background drain before asserting that the read model is ready, and measures that drain with the same 100 ms event-loop guard. Requests still re-index at most 2048 products themselves; no application behavior or limits change.*

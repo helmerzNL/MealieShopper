@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import secrets
 import time
 from hashlib import md5
 from os import environ
@@ -25,7 +26,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import auth, deals, http_client, tasks
+from . import auth, connector_status, deals, http_client, tasks
 from .i18n import tr
 from .packs import MAX_CART_QUANTITY as MAX_QUANTITY
 from .packs import assess_packs, normalize_quantity
@@ -39,8 +40,12 @@ HEADERS = {
     "User-Agent": "okhttp/4.9.0",
     "Content-Type": "application/json; charset=UTF-8",
     "x-picnic-agent": "30100;1.206.1-#15408",
-    "x-picnic-did": "598F770380CA54B6",
 }
+# Het apparaat-id dat de Picnic-app bij elk verzoek meestuurt. Tot 4.33.6 stond hier een vaste waarde voor elke installatie, en die
+# weerde Picnic sinds december 2026 met een kale 403 (melding #362). Nu heeft elke installatie een eigen id (`device_id`).
+DEVICE_HEADER = "x-picnic-did"
+SETTING_DEVICE_ID = "PICNIC_DEVICE_ID"
+_DEVICE_ID = re.compile(r"[0-9A-F]{16}")
 AUTH_ERROR_CODES = {"AUTH_ERROR", "AUTH_INVALID_CRED"}
 TWO_FACTOR_CHANNELS = {"SMS", "EMAIL"}
 PENDING_TTL_SECONDS = 600  # zo lang blijft een login die op de sms-code wacht geldig
@@ -70,8 +75,41 @@ def base_url() -> str:
     return BASE_URL.format(country=country_code().lower(), version=API_VERSION)
 
 
+# Het apparaat-id per database: een keer gelezen of gemaakt, daarna uit het geheugen. Na het terugzetten van een back-up of de
+# fabrieksinstellingen leest de volgende aanvraag het opnieuw (`auth.remember_cache`).
+_device_ids: dict[str, str] = {}
+auth.remember_cache(_device_ids.clear)
+
+
+async def device_id() -> str:
+    """Het apparaat-id van deze installatie voor Picnic (`x-picnic-did`): 16 hexadecimale tekens, zoals de app ze stuurt.
+
+    De eerste aanvraag maakt het willekeurig aan en bewaart het in `app_settings`; daarna blijft het gelijk, ook na een herstart.
+    Het gaat niet mee in de back-up: het hoort bij deze installatie, net als de VAPID-sleutel. Ontkoppelen laat het staan, zoals
+    een telefoon na het uitloggen hetzelfde toestel blijft. Twee werkers die tegelijk de eerste zijn, krijgen hetzelfde id: de
+    eerste schrijft het (`INSERT OR IGNORE`), en beide lezen daarna wat er staat."""
+    key: str = str(auth.db_path())
+    cached: str | None = _device_ids.get(key)
+    if cached:
+        return cached
+    stored: str = (await auth.get_setting(SETTING_DEVICE_ID)).strip().upper()
+    if not _DEVICE_ID.fullmatch(stored):
+        fresh: str = secrets.token_hex(8).upper()
+        async with auth.connect() as conn:
+            if stored:  # een waarde die de app nooit schreef: vervangen
+                await conn.execute("DELETE FROM app_settings WHERE key = ?", (SETTING_DEVICE_ID,))
+            await conn.execute(
+                "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                (SETTING_DEVICE_ID, fresh, auth.utcnow().isoformat()),
+            )
+            await conn.commit()
+        stored = (await auth.get_setting(SETTING_DEVICE_ID)).strip().upper()
+    _device_ids[key] = stored
+    return stored
+
+
 def _not_linked() -> RuntimeError:
-    return RuntimeError(
+    return connector_status.NotLinked(
         tr(
             "Picnic account niet gekoppeld. De beheerder koppelt het bij Instellingen > Koppelen > Picnic.",
             "Picnic account not linked. The admin links it under Settings > Link > Picnic.",
@@ -84,7 +122,7 @@ async def _call(method: str, path: str, *, token: str | None = None, body: Any =
 
     Met `text` komt een antwoord dat geen JSON is (sommige pagina's) als tekst terug in plaats van als None.
     """
-    headers = dict(HEADERS)
+    headers = {**HEADERS, DEVICE_HEADER: await device_id()}
     if token:
         headers[AUTH_HEADER] = token
     response: httpx.Response = await http_client.client("picnic").request(method, base_url() + path, headers=headers, json=body, timeout=30)
@@ -101,15 +139,20 @@ async def _call(method: str, path: str, *, token: str | None = None, body: Any =
         # Bewust niet de tekst van Picnic zelf: de aanroeper kiest een eigen, begrijpelijke melding.
         raise PicnicAuthError(tr("Picnic weigerde de sessie", "Picnic refused the session"))
     if response.status_code == 403 and not isinstance(data, dict):
-        # Een 403 van de API zelf komt als JSON; een kale pagina komt van de poort ervoor, dus van het netwerk, niet van de login.
+        # Een 403 van de API zelf komt als JSON; een kale pagina komt van de poort ervoor, nog voor de login. Dat kan het netwerk
+        # zijn, maar ook hoe de app zich bij Picnic meldt: de vaste `x-picnic-did` van voor 4.33.7 gaf dezelfde pagina (#362).
         raise PicnicBlockedError(
             tr(
-                "Picnic weigert verbindingen vanaf dit netwerk (403). Dat ligt niet aan je e-mailadres of wachtwoord. "
-                "Picnic weert soms server- en datacenter-adressen, ook van een VPN of proxy, en blokkeert tijdelijk na "
-                "veel pogingen. Probeer het over een tijdje opnieuw of vanaf een thuisnetwerk.",
-                "Picnic refuses connections from this network (403). This is not about your email address or password. "
-                "Picnic sometimes blocks server and datacenter addresses, including a VPN or proxy, and blocks for a "
-                "while after many attempts. Try again later or from a home network.",
+                "Picnic weigert het verzoek (403) nog voor de login. Dat ligt niet aan je e-mailadres of wachtwoord. "
+                "Picnic weert soms server- en datacenter-adressen, ook van een VPN of proxy, blokkeert tijdelijk na "
+                "veel pogingen, of herkent de manier waarop MealieShopper zich aanmeldt niet meer. Probeer het over een "
+                "tijdje opnieuw. Werken de Picnic-app en -site wel vanaf hetzelfde netwerk, kijk dan of er een nieuwere "
+                "versie van MealieShopper is.",
+                "Picnic refuses the request (403) before the login. This is not about your email address or password. "
+                "Picnic sometimes blocks server and datacenter addresses, including a VPN or proxy, blocks for a while "
+                "after many attempts, or no longer accepts the way MealieShopper identifies itself. Try again later. If "
+                "the Picnic app and website do work from the same network, check whether there is a newer version of "
+                "MealieShopper.",
             )
         )
     if response.status_code >= 400:
@@ -142,6 +185,7 @@ async def _authed(method: str, path: str, *, body: Any = None, text: bool = Fals
     return await tasks.shielded(_authed_call(method, path, token, body, text))
 
 
+@connector_status.observe("picnic", "api", authenticated=True, auth_errors=(PicnicAuthError,))
 async def _authed_call(method: str, path: str, token: str, body: Any, text: bool) -> Any:
     """Een verzoek met de auth-key `token`, en de nieuwe key bewaren als Picnic er een teruggaf."""
     try:
@@ -240,6 +284,7 @@ async def _two_factor(path: str, body: dict[str, Any], *, token: str | None = No
 async def unlink() -> dict[str, Any]:
     await auth.delete_secret(AUTH_KEY_SECRET)
     await auth.delete_secret(PENDING_SECRET)
+    connector_status.unlinked("picnic")
     return {"connected": False}
 
 
@@ -871,6 +916,7 @@ async def _walk_offer_pages(reference: str, strict: bool, errors: list[str]) -> 
     return found
 
 
+@connector_status.observe("picnic", "offers", authenticated=True, auth_errors=(PicnicAuthError,))
 async def get_offers() -> list[dict[str, Any]]:
     """De aanbiedingen van Picnic. Vraagt een gekoppeld Picnic-account."""
     if not await configured_auth_key():
