@@ -2,6 +2,23 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.33.9
+
+*English summary: The basket check no longer proposes a product that only matches the word "blokjes". For "2 blokjes diepvriesgember" and "2 blokjes diepvriesknoflook" Albert Heijn's suggestion was "Meester & Zn. Gerookte spekreepjes" for both lines. Mealie had not analysed those lines, and MealieShopper did not know "blokjes" as a unit, so the ingredient became "blokjes diepvriesgember". Albert Heijn does not know "diepvriesgember" and searched on "blokjes" alone, which gives bacon and ham cubes and stock cubes. "blokje" and "blokjes" are now units, like "plakjes" and "teentjes", and the store is searched for the ingredient itself. Where the store does not know that name, as Albert Heijn does not know "diepvriesgember", the line shows as not found with the search field, at the top of the check list, instead of with a wrong product. In the cook view "2 blokjes" is now bold like other amounts. A recipe that was imported through MealieShopper before this version keeps the ingredient "blokjes diepvriesgember" in Mealie; fix that line in Mealie or pick the right product once with "Change" in the check list; the app remembers that choice.*
+
+### Opgelost in 4.33.9
+
+Issue: [#365](https://github.com/helmerzNL/MealieShopper/issues/365).
+
+- **"blokjes" is een eenheid.** Bij "2 blokjes diepvriesgember" en "2 blokjes diepvriesknoflook" stelde de controlelijst bij AH voor allebei "Meester & Zn. Gerookte spekreepjes" voor. Mealie had de regels niet geanalyseerd, en MealieShopper kende "blokjes" niet als eenheid: het ingrediënt werd "blokjes diepvriesgember". AH kent "diepvriesgember" niet (nul resultaten) en zocht daardoor alleen op "blokjes": spek- en hamblokjes en bouillonblokjes. Nu zijn "blokje" en "blokjes" eenheden, zoals "plakjes" en "teentjes", en zoekt de winkel op het ingrediënt zelf.
+- Kent de winkel die naam niet, zoals AH "diepvriesgember", dan staat de regel als niet gevonden bovenaan de controlelijst, met het zoekveld erbij, in plaats van met een verkeerd product.
+- In de kookweergave staat "2 blokjes" nu vet, zoals andere hoeveelheden.
+- Een recept dat vóór deze versie via MealieShopper is geïmporteerd, heeft in Mealie het ingrediënt "blokjes diepvriesgember" gekregen. Pas die regel in Mealie aan, of kies in de controlelijst één keer zelf het juiste product met *Wijzig*; de app onthoudt die keuze.
+
+### Tests in 4.33.9
+
+- `tests/test_reported_bugs.py`: een recept met de regels uit de melding ("2 blokjes diepvriesgember", "2 blokjes diepvriesknoflook") en "1 blokje pure chocolade", gelezen via `mealie.get_recipe`. Het ingrediënt is de naam zonder "blokjes", de eenheid is "blokjes" en de regel op de boodschappenlijst blijft hetzelfde. De test faalt op 4.33.8.
+
 ## v4.33.8
 
 *English summary: The Picnic link check no longer reports routes that Picnic does not have. After linking, "Check link" showed "29 of 34 routes work" (31 of 36 for the owner). The five that failed all answered 404 because they never existed: three guessed offers pages (`deals-page-root`, `promotions-page-root`, `promotions-page`) and the community routes `/lists` and `/my_store`. The link itself worked. The offers now start on the page that really holds the promotions, `promo-page-root` (opened by the *Deals of the week* heading on Discover), and the daily sync no longer asks the three guessed pages first. The explorer also reads the `nl.picnic-supermarkt://` links that the cards under *Deals* use, so the offers links of the home page are no longer empty, and it shows the fields of a recipe part on the recipe details page instead of an empty list. Linking, the basket, favorites and recipes are unchanged.*
