@@ -2981,3 +2981,31 @@ class PicnicRoutesReportTest(test_picnic.TempDataDirTest):
         for path in self.DEAD:
             self.assertNotIn(path, self.asked)
         self.assertNotIn("/pages/home_page_root", self.asked, "de startpagina is alleen nog de laatste redding")
+
+
+class FrozenCubesIngredientTest(unittest.TestCase):
+    def test_2026_12_10_blokjes_is_a_unit_so_the_store_searches_for_the_ingredient(self) -> None:
+        # Melding #365: "Zoeken artikelen gaat soms heel erg mis" (4.33.5). De controlelijst stelde bij AH voor "2 blokjes diepvriesgember"
+        # en "2 blokjes diepvriesknoflook" allebei "Meester & Zn. Gerookte spekreepjes" voor. Mealie had de regels niet geanalyseerd en
+        # `ingredients.normalize` kende "blokjes" niet als eenheid: het ingrediënt werd "blokjes diepvriesgember", en AH zoekt bij die
+        # term alleen op "blokjes" (spek- en hamblokjes, bouillonblokjes). Nu is "blokjes" de eenheid en zoekt de winkel op het
+        # ingrediënt zelf (`shopQuery` in shopping.js neemt de naam van het ingrediënt).
+        from mealieshopper import mealie
+
+        lines: list[str] = ["2 blokjes diepvriesgember", "2 blokjes diepvriesknoflook", "1 blokje pure chocolade"]
+        body: dict[str, Any] = {
+            "name": "Wokschotel",
+            "recipeIngredient": [
+                {"quantity": 1, "unit": None, "food": None, "note": line, "display": f"1 {line}", "originalText": line} for line in lines
+            ],
+        }
+        with (
+            mock.patch.object(mealie, "_endpoint", new_callable=mock.AsyncMock, return_value=("https://m.example", "t")),
+            served(return_value=httpx.Response(200, json=body)),
+        ):
+            recipe: dict[str, Any] = run(mealie.get_recipe("wokschotel"))
+        found: list[dict[str, Any]] = recipe["recipeIngredient"]
+        self.assertEqual([line["food"]["name"] for line in found], ["diepvriesgember", "diepvriesknoflook", "pure chocolade"])
+        self.assertEqual([line["unit"]["name"] for line in found], ["blokjes", "blokjes", "blokje"])
+        self.assertEqual([line["quantity"] for line in found], [2, 2, 1])
+        self.assertEqual([line["display"] for line in found], lines, "de regel op de boodschappenlijst blijft hetzelfde")

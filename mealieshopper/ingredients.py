@@ -46,7 +46,7 @@ UNITS = frozenset(
     teen tenen teentje teentjes takje takjes tak takken bosje bosjes bos bos
     blik blikje blikjes blikken pak pakje pakjes pakken zak zakje zakjes plak plakje plakjes plakken
     schijf schijfje schijfjes schijven bol bolletje bolletjes kop kopje kopjes handje handjes
-    scheut scheutje scheutjes klont klontje klontjes rol rolletje pot potje potjes bak bakje bakjes
+    scheut scheutje scheutjes klont klontje klontjes blokje blokjes rol rolletje pot potje potjes bak bakje bakjes
     stengel stengels steel stelen blad blaadjes blaadje bundel bundeltje doos doosje fles flesje
     cup cups oz lb tbsp tsp pinch clove cloves can cans slice slices bunch sprig sprigs
     """.split()
