@@ -2750,7 +2750,8 @@ html.no-calories .plan-servings__kcal {
   }
 }
 
-.picnic-slots {
+.picnic-slots,
+.jumbo-open-orders {
   margin-top: 14px;
 }
 

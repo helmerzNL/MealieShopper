@@ -650,8 +650,11 @@ function showCartResult(data, notFound, store = state.store) {
   const names = store === "ah" ? notFound : [...notFound, ...(data.skippedItems || [])];
   const missing = names.length ? th("cart.missing", { count: names.length, names: names.join(", ") }) : "";
   const ready = STORES[store].ready;
+  // Jumbo: pas je een open bestelling aan (#367), dan staat het in die bestelling en sla je hem op jumbo.com op.
+  const amend = store === "jumbo" ? jumboAmendNote(data.cart?.amendOrderId) : "";
   $("#cart-result").innerHTML = `
     <div class="message success" role="status">${th(ready, { added: data.added }).replace("{missing}", missing)}</div>
+    ${amend ? `<div class="message info" role="status">${escapeHtml(amend)}</div>` : ""}
     ${lines ? `<ul class="cart-lines">${lines}</ul>` : ""}
     <p><button class="button button--secondary" id="view-basket" type="button">${escapeHtml(t("basket.view"))}</button></p>
   `;

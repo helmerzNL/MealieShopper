@@ -10,7 +10,8 @@ lost die de bot-controle van Jumbo zelf op) en plakt de regel `jumbo://callbacks
 console. Wij ruilen die code in voor een refresh-token en bewaren alleen dat, versleuteld; nooit een
 wachtwoord. Jumbo kan een server-IP weigeren; de verkenner meldt dat.
 
-Net als bij Picnic schrijft `add_to_cart` direct in het echte winkelmandje en plaatst nooit een bestelling.
+Net als bij Picnic schrijft `add_to_cart` direct in het echte winkelmandje en plaatst nooit een bestelling. Pas je een open
+bestelling aan (`start_amend`, #367), dan is dat het aanpasmandje van die bestelling; opslaan doe je zelf op jumbo.com.
 """
 
 from __future__ import annotations
@@ -749,19 +750,77 @@ _BASKET_LINES = """
         details { title price { price promoPrice } }
       }
 """
+# Jumbo heeft twee soorten mandje (#367): het gewone (`ECOMMERCE`), dat een nieuwe bestelling wordt, en het aanpasmandje
+# (`AMENDORDER`) van een open bestelling die je aan het aanpassen bent (de knop "Aanpassen" op jumbo.com). Zolang een aanpassing
+# loopt, geeft `activeBasket` het aanpasmandje, met het nummer van de bestelling in `orderId`. `addBasketLines` zet producten in
+# het mandje van het `type` dat je meestuurt: met `ECOMMERCE` belanden ze dan in een nieuwe bestelling en blijft de open bestelling
+# zoals hij was. Daarom vragen we eerst welk mandje actief is (`_basket_target`) en controleren we `type` en `orderId` in het
+# antwoord. De veldnamen en mutaties komen uit de JavaScript van jumbo.com, uitgezocht door de melder van #367. Kent Jumbo `type`
+# of `orderId` niet (meer), dan valt elke query terug op de variant zonder (`_graphql_variants`) en werkt alles zoals vóór #367.
+BASKET_ECOMMERCE = "ECOMMERCE"
+BASKET_AMEND = "AMENDORDER"
+_BASKET_KIND = "        type\n        orderId\n"
+_ACTIVE_BASKET_BODY = (
+    "        calculation { totals { totalToPay { amount currency } } }\n      }\n    }\n    ... on BasketError { reason errorMessage }\n  }\n}"
+)
 ACTIVE_BASKET_QUERY = (
     "query ActiveBasket {\n  activeBasket {\n    __typename\n    ... on ActiveBasketResult {\n      basket {\n"
-    "        id\n        totalProductCount\n" + _BASKET_LINES + "        calculation { totals { totalToPay { amount currency } } }\n      }\n    }\n"
-    "    ... on BasketError { reason errorMessage }\n  }\n}"
+    "        id\n        totalProductCount\n" + _BASKET_LINES + _ACTIVE_BASKET_BODY
+)
+ACTIVE_BASKET_QUERIES = (
+    "query ActiveBasket {\n  activeBasket {\n    __typename\n    ... on ActiveBasketResult {\n      basket {\n"
+    "        id\n" + _BASKET_KIND + "        totalProductCount\n" + _BASKET_LINES + _ACTIVE_BASKET_BODY,
+    ACTIVE_BASKET_QUERY,
 )
 ADD_LINES_MUTATION = (
     "mutation BasketPageAddBasketItems($input: AddBasketLinesInput!) {\n  addBasketLines(input: $input) {\n"
     "    __typename\n    ... on Basket {\n      id\n      totalProductCount\n" + _BASKET_LINES + "    }\n  }\n}"
 )
+ADD_LINES_MUTATIONS = (
+    "mutation BasketPageAddBasketItems($input: AddBasketLinesInput!) {\n  addBasketLines(input: $input) {\n"
+    "    __typename\n    ... on Basket {\n      id\n" + _BASKET_KIND + "      totalProductCount\n" + _BASKET_LINES + "    }\n  }\n}",
+    ADD_LINES_MUTATION,
+)
 # De foutvariant van addBasketLines heet in Jumbo's schema niet `BasketError` (dat geeft een validatiefout,
 # bevestigd met de verkenner op een echte server). We kennen de naam niet, dus selecteren we alleen
 # `__typename` en melden die bij een fout; `jumbo_explore.py` toont hem.
 _EMPTY_BASKET_REASONS = ("NOT_FOUND", "NO_ACTIVE", "EMPTY", "NO_BASKET")
+
+
+class JumboBasketError(ValueError):
+    """Een aanpassing of het juiste mandje lukte niet, met een tekst van onszelf (de app toont hem, zie `store_error`).
+
+    Een ValueError en geen RuntimeError: `add_to_cart` probeert hem niet per product opnieuw, want dat zou nog meer
+    producten in het verkeerde mandje zetten.
+    """
+
+
+def _order_number(value: Any) -> str | None:
+    """Een bestelnummer als tekst. Jumbo geeft het soms als getal (`1234567890.0`, het schema zegt `Float`)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None
+        value = int(value)
+    text = str(value).strip()
+    return text if _ORDER_ID_RE.match(text) else None
+
+
+def _basket_kind(basket: Any) -> tuple[str | None, str | None]:
+    """(soort mandje, bestelnummer) uit een mandje van Jumbo; het nummer alleen bij een aanpasmandje."""
+    basket = basket if isinstance(basket, dict) else {}
+    kind = str(basket.get("type") or "").strip().upper() or None
+    return kind, _order_number(basket.get("orderId")) if kind == BASKET_AMEND else None
+
+
+def _line_quantity(raw: Any) -> int | float:
+    """Het aantal op een regel. Gewichtsartikelen (SKU's op `KGR`) geeft Jumbo als kommagetal (`10.0`): dat is geen 1."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw <= 0:
+        return 1
+    if isinstance(raw, float):
+        return int(raw) if raw.is_integer() else round(raw, 3)
+    return raw
 
 
 def basket_summary(basket: Any, total: Any = None) -> dict[str, Any]:
@@ -773,7 +832,7 @@ def basket_summary(basket: Any, total: Any = None) -> dict[str, Any]:
         details = line.get("details") if isinstance(line.get("details"), dict) else {}
         price = details.get("price") if isinstance(details.get("price"), dict) else {}
         unit = price.get("promoPrice") if isinstance(price.get("promoPrice"), (int, float)) else price.get("price")
-        quantity = line.get("quantity") if isinstance(line.get("quantity"), int) else 1
+        quantity = _line_quantity(line.get("quantity"))
         items.append(
             {
                 "id": line.get("sku"),
@@ -782,15 +841,45 @@ def basket_summary(basket: Any, total: Any = None) -> dict[str, Any]:
                 "price": _euros(unit * quantity) if isinstance(unit, (int, float)) else None,
             }
         )
+    kind, order = _basket_kind(basket)
     return {
         "items": items,
         "totalCount": basket.get("totalProductCount"),
         "totalPrice": _euros(total) if isinstance(total, (int, float)) else None,
+        # Het soort mandje (`ECOMMERCE` of `AMENDORDER`, None als Jumbo het niet zegt) en de bestelling die je aanpast.
+        "basketType": kind,
+        "amendOrderId": order,
     }
 
 
-def _added_basket(data: dict[str, Any]) -> dict[str, Any]:
-    """Het mandje na `addBasketLines`. Jumbo meldt fouten als gewoon antwoord (HTTP 200) met een andere typenaam."""
+def _wrong_basket(kind: str | None, order: str | None, wanted: str, wanted_order: str | None) -> JumboBasketError:
+    if wanted == BASKET_AMEND:
+        return JumboBasketError(
+            tr(
+                f"Jumbo zette de producten niet in je aanpassing van bestelling {wanted_order}, maar in een ander mandje "
+                f"({kind or 'onbekend'}{' ' + order if order else ''}). Kijk in je mandje op jumbo.com.",
+                f"Jumbo did not put the products in your change to order {wanted_order} but in another basket "
+                f"({kind or 'unknown'}{' ' + order if order else ''}). Check your basket on jumbo.com.",
+            )
+        )
+    where = (
+        tr(f"het mandje van bestelling {order}", f"the basket of order {order}")
+        if order
+        else tr(f"een ander mandje ({kind})", f"another basket ({kind})")
+    )
+    return JumboBasketError(
+        tr(
+            f"Jumbo zette de producten in {where} in plaats van in je gewone mandje. Kijk in je mandje op jumbo.com.",
+            f"Jumbo put the products in {where} instead of your regular basket. Check your basket on jumbo.com.",
+        )
+    )
+
+
+def _added_basket(data: dict[str, Any], wanted: str = BASKET_ECOMMERCE, wanted_order: str | None = None) -> dict[str, Any]:
+    """Het mandje na `addBasketLines`. Jumbo meldt fouten als gewoon antwoord (HTTP 200) met een andere typenaam.
+
+    Zegt Jumbo in welk mandje de producten kwamen (`type`, `orderId`), dan moet dat het gevraagde zijn.
+    """
     value = data.get("addBasketLines") or {}
     typename = value.get("__typename")
     if typename != "Basket":
@@ -800,31 +889,59 @@ def _added_basket(data: dict[str, Any]) -> dict[str, Any]:
                 f"Jumbo refused to add to the basket ({typename or 'no answer'}).",
             )
         )
+    kind, order = _basket_kind(value)
+    if kind and (kind != wanted or (wanted == BASKET_AMEND and order != wanted_order)):
+        raise _wrong_basket(kind, order, wanted, wanted_order)
     return value
 
 
-async def get_cart() -> dict[str, Any]:
-    data = await _graphql(ACTIVE_BASKET_QUERY, None, "ActiveBasket")
+async def _active_basket() -> dict[str, Any] | None:
+    """Het actieve mandje zoals Jumbo het geeft, of None als er geen is."""
+    data = await _graphql_variants("ActiveBasket", ACTIVE_BASKET_QUERIES, None, BASKET_CLIENT)
     value = data.get("activeBasket") or {}
     if value.get("__typename") == "BasketError":
         reason = str(value.get("reason") or "").upper()
         if any(word in reason for word in _EMPTY_BASKET_REASONS):
-            return basket_summary({})
+            return None
         raise RuntimeError(f"{value.get('reason')}: {value.get('errorMessage') or ''}".strip(": "))
-    basket = value.get("basket") or {}
+    basket = value.get("basket")
+    return basket if isinstance(basket, dict) else {}
+
+
+async def get_cart() -> dict[str, Any]:
+    """Het actieve mandje: het gewone, of het aanpasmandje van een open bestelling (`basketType`, `amendOrderId`)."""
+    basket = await _active_basket()
+    if basket is None:
+        return basket_summary({})
     amount = (((basket.get("calculation") or {}).get("totals") or {}).get("totalToPay") or {}).get("amount")
     return basket_summary(basket, amount)
 
 
-async def _add_lines(lines: list[dict[str, Any]]) -> Any:
-    data = await _graphql(ADD_LINES_MUTATION, {"input": {"lines": lines, "type": "ECOMMERCE"}}, "BasketPageAddBasketItems")
-    return _added_basket(data)
+async def _basket_target() -> tuple[str, str | None]:
+    """In welk mandje nieuwe producten horen: het gewone, of dat van de bestelling die je aanpast (`(type, bestelnummer)`).
+
+    Lukt het vragen niet om een andere reden dan de koppeling of een blokkade, dan het gewone mandje, zoals vóór #367.
+    """
+    try:
+        basket = await _active_basket()
+    except (JumboAuthError, JumboBlocked):
+        raise
+    except RuntimeError:
+        return BASKET_ECOMMERCE, None
+    kind, order = _basket_kind(basket)
+    return (BASKET_AMEND, order) if kind == BASKET_AMEND and order else (BASKET_ECOMMERCE, None)
+
+
+async def _add_lines(lines: list[dict[str, Any]], kind: str = BASKET_ECOMMERCE, order: str | None = None) -> Any:
+    data = await _graphql_variants("BasketPageAddBasketItems", ADD_LINES_MUTATIONS, {"input": {"lines": lines, "type": kind}}, BASKET_CLIENT)
+    return _added_basket(data, kind, order)
 
 
 async def add_to_cart(items: list[dict[str, Any]]) -> dict[str, Any]:
-    """Zet producten in het Jumbo-winkelmandje. Plaatst nooit een bestelling.
+    """Zet producten in het actieve Jumbo-mandje. Plaatst nooit een bestelling.
 
-    Eerst alles in één verzoek. Weigert Jumbo dat, dan proberen we elk product apart, zodat één
+    Loopt er een aanpassing van een open bestelling, dan gaan de producten naar die bestelling (`AMENDORDER`); opslaan
+    doe je zelf op jumbo.com. Eerst alles in één verzoek. Weigert Jumbo dat, dan proberen we elk product apart, zodat één
     afgekeurd product de rest niet tegenhoudt en we kunnen melden welke ontbreken.
     """
     lines = []
@@ -837,8 +954,9 @@ async def add_to_cart(items: list[dict[str, Any]]) -> dict[str, Any]:
     basket: Any = None
     if not lines:
         return {"added": added, "failed": failed, "cart": None}
+    kind, order = await _basket_target()
     try:
-        basket = await _add_lines(lines)
+        basket = await _add_lines(lines, kind, order)
         added = [{"productId": line["sku"], "quantity": line["quantity"]} for line in lines]
     except JumboAuthError:
         raise
@@ -848,13 +966,17 @@ async def add_to_cart(items: list[dict[str, Any]]) -> dict[str, Any]:
         else:
             for line in lines:
                 try:
-                    basket = await _add_lines([line])
+                    basket = await _add_lines([line], kind, order)
                     added.append({"productId": line["sku"], "quantity": line["quantity"]})
                 except JumboAuthError:
                     raise
                 except RuntimeError as exc:
                     failed.append({"productId": line["sku"], "error": str(exc)})
-    return {"added": added, "failed": failed, "cart": basket_summary(basket) if basket else None}
+    cart = basket_summary(basket) if basket else None
+    if cart is not None and kind == BASKET_AMEND:
+        # Het antwoord kan zonder `type` komen (oudere variant): we weten zelf naar welke bestelling het ging.
+        cart.update(basketType=BASKET_AMEND, amendOrderId=order)
+    return {"added": added, "failed": failed, "cart": cart, "amendOrderId": order}
 
 
 # --- boodschappenlijstje --------------------------------------------------------------------------
@@ -1194,6 +1316,39 @@ def _order_header(raw: Any) -> dict[str, Any] | None:
     }
 
 
+def _orders_variables(page: int, category: str) -> dict[str, Any]:
+    """De variabelen van `OnlineOrdersAndStoreReceipts` zoals de website ze stuurt; `category` is `CLOSED` of `OPEN`."""
+    return {
+        "ordersInput": {
+            "offset": page * ORDER_PAGE_SIZE,
+            "limit": ORDER_PAGE_SIZE,
+            "direction": "DESC",
+            "sortBy": "DELIVERY_DATE",
+            "statusCategory": category,
+        },
+        "page": page,
+        "pageSize": ORDER_PAGE_SIZE,
+    }
+
+
+def _online_orders(data: dict[str, Any]) -> dict[str, Any]:
+    online = data.get("onlineOrders")
+    if not isinstance(online, dict):
+        raise RuntimeError(tr("Jumbo gaf de bestellingen niet terug", "Jumbo did not return the orders"))
+    return online
+
+
+async def get_open_orders() -> list[dict[str, Any]]:
+    """De open bestellingen: geplaatst, nog niet bezorgd en (meestal) nog aan te passen. Live gevraagd, nooit bewaard.
+
+    Dezelfde opgeslagen query als de afgeronde bestellingen, met `statusCategory: "OPEN"` (#367). Eén pagina van 10 is genoeg.
+    `[{id, state, shoppingType, total, deliveryDate, cancelled}]`, de eerstvolgende eerst; geannuleerde laten we weg.
+    """
+    online = _online_orders(await _persisted_query("OnlineOrdersAndStoreReceipts", _orders_variables(0, "OPEN")))
+    orders = [order for order in (_order_header(raw) for raw in online.get("orders") or []) if order and not order["cancelled"]]
+    return sorted(orders, key=lambda order: str(order["deliveryDate"] or "~"))
+
+
 async def get_orders() -> dict[str, Any]:
     """Alle afgeronde bestellingen (nieuwste eerst, per 10) en het aantal winkelbonnen dat Jumbo kent.
 
@@ -1202,23 +1357,8 @@ async def get_orders() -> dict[str, Any]:
     orders: list[dict[str, Any]] = []
     receipts = 0
     for page in range(MAX_ORDER_PAGES):
-        data = await _persisted_query(
-            "OnlineOrdersAndStoreReceipts",
-            {
-                "ordersInput": {
-                    "offset": page * ORDER_PAGE_SIZE,
-                    "limit": ORDER_PAGE_SIZE,
-                    "direction": "DESC",
-                    "sortBy": "DELIVERY_DATE",
-                    "statusCategory": "CLOSED",
-                },
-                "page": page,
-                "pageSize": ORDER_PAGE_SIZE,
-            },
-        )
-        online = data.get("onlineOrders")
-        if not isinstance(online, dict):
-            raise RuntimeError(tr("Jumbo gaf de bestellingen niet terug", "Jumbo did not return the orders"))
+        data = await _persisted_query("OnlineOrdersAndStoreReceipts", _orders_variables(page, "CLOSED"))
+        online = _online_orders(data)
         batch = online.get("orders") or []
         orders += [order for order in (_order_header(raw) for raw in batch) if order]
         stored = data.get("storeReceipts")
@@ -1318,3 +1458,68 @@ async def get_order(order_id: str) -> dict[str, Any]:
         order["id"] = order["id"] or order_id
         return order
     raise JumboOrderDetailError(f"{len(ORDER_DETAIL_ARGUMENTS)} varianten geweigerd: " + " | ".join(causes[:3]))
+
+
+# --- een open bestelling aanpassen (#367) -------------------------------------------------------------
+# Zoals de knop "Aanpassen" op jumbo.com: `createAmendOrderBasket` laadt een open bestelling in het aanpasmandje. Daarna zet
+# `add_to_cart` producten in die bestelling. Opslaan (`saveAmendOrderBasket`) en de wijziging weggooien (`emptyBasket` met
+# `AMENDORDER`) doet de gebruiker bewust zelf op jumbo.com, net zoals je elders zelf afrondt bij de winkel; die mutaties sturen
+# we niet. Een bezorgmoment reserveren en een bestelling plaatsen (`orderCreate`) doet MealieShopper ook niet.
+_AMEND_ERROR = "    ... on Error { reason }\n"
+CREATE_AMEND_MUTATIONS = tuple(
+    "mutation CreateBasket($input: AmendOrderInput!) {\n  createAmendOrderBasket(input: $input) {\n    __typename\n"
+    f"    ... on Basket {{ id type orderId totalProductCount }}\n{error}  }}\n}}"
+    for error in (_AMEND_ERROR, "")
+)
+
+
+def _reason(value: Any) -> str:
+    """De foutcode van Jumbo (een opsomming zoals `ORDER_NOT_AMENDABLE`), zonder iets anders dat erachter kan staan."""
+    found = re.match(r"[A-Z0-9_]+", str(value or "").strip().upper())
+    return found.group(0)[:60] if found else ""
+
+
+async def start_amend(order_id: str) -> dict[str, Any]:
+    """Begin met het aanpassen van een open bestelling; geeft het aanpasmandje (in de vorm van `get_cart`).
+
+    Past je die bestelling al aan, dan verandert er niets. Loopt er een aanpassing van een andere bestelling, of staat deze
+    bestelling niet (meer) open, dan weigeren we met een uitleg. De bestelling zelf verandert pas als je op jumbo.com opslaat.
+    """
+    order_id = str(order_id or "").strip()
+    if not _ORDER_ID_RE.match(order_id):
+        raise ValueError(tr("Onbekende bestelling", "Unknown order"))
+    _, active_order = _basket_kind(await _active_basket())
+    if active_order == order_id:
+        return await get_cart()
+    if active_order:
+        raise JumboBasketError(
+            tr(
+                f"Je past bestelling {active_order} al aan. Sla die eerst op, of laat hem zo, op jumbo.com.",
+                f"You are already changing order {active_order}. Save it, or leave it as it is, on jumbo.com first.",
+            )
+        )
+    if order_id not in {order["id"] for order in await get_open_orders()}:
+        raise JumboBasketError(
+            tr(
+                "Deze bestelling staat niet (meer) open bij Jumbo en is niet aan te passen.",
+                "This order is not (or no longer) open at Jumbo and cannot be changed.",
+            )
+        )
+    data = await _graphql_variants(
+        "CreateBasket", CREATE_AMEND_MUTATIONS, {"input": {"orderId": int(order_id), "includeEcommerceBasket": False}}, BASKET_CLIENT
+    )
+    value = data.get("createAmendOrderBasket") or {}
+    if value.get("__typename") != "Basket":
+        cause = _reason(value.get("reason")) or value.get("__typename") or tr("geen antwoord", "no answer")
+        raise JumboBasketError(
+            tr(f"Jumbo laat deze bestelling nu niet aanpassen ({cause}).", f"Jumbo does not let you change this order right now ({cause}).")
+        )
+    kind, order = _basket_kind(value)
+    if kind != BASKET_AMEND or order != order_id:
+        raise JumboBasketError(
+            tr(
+                f"Jumbo opende een ander mandje ({kind or 'onbekend'}) dan de aanpassing van bestelling {order_id}. Kijk op jumbo.com.",
+                f"Jumbo opened another basket ({kind or 'unknown'}) than the change to order {order_id}. Check jumbo.com.",
+            )
+        )
+    return await get_cart()

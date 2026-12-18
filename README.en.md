@@ -284,7 +284,7 @@ MealieShopper is an unofficial tool and is not affiliated with Mealie, Albert He
 | [Mealie](https://mealie.io) | Your recipes and week menu; imported recipes and what you plan end up here. Through the API with a token. |
 | [Albert Heijn](https://www.ah.nl) | Lists, saved recipes, the week planner (read only), products and the basket, through the **unofficial** app API of AH. AH may change it without notice; use it for personal use. |
 | [Allerhande](https://www.ah.nl/allerhande) | Searching and importing recipes. |
-| [Jumbo](https://www.jumbo.com) | Searching products and filling the cart, through the **unofficial** app API of Jumbo (Auth0 and GraphQL). Jumbo may change it without notice or refuse a server; use it for personal use. |
+| [Jumbo](https://www.jumbo.com) | Searching products and filling the cart (also that of an open order you are changing; you save it on jumbo.com), through the **unofficial** app API of Jumbo (Auth0 and GraphQL). Jumbo may change it without notice or refuse a server; use it for personal use. |
 | [Picnic](https://picnic.app) | Searching products and filling the cart, through the **unofficial** app API of Picnic. Picnic may change it without notice; use it for personal use. |
 | [Crisp](https://crisp.nl) | Searching products, filling and changing the basket, recipes, favourites, orders and offers, through the **unofficial** app API of Crisp. Crisp may change it without notice; use it for personal use. |
 | [Lidl](https://www.lidl.nl) | The offers of the week, from the public offers page; no account. Lidl does not sell groceries online, so there is no basket. Lidl may change the page without notice. |

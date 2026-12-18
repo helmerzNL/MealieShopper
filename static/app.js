@@ -2751,11 +2751,10 @@ async function addOpenAhListToCart() {
   try {
     await flushQuantities();
     const data = await jsonFetch(`${itemsApi()}/lists/${encodeURIComponent(listId)}/cart`, { method: "POST" });
-    message(
-      "#ah-list-items-message",
-      t("list.cart_done", { name: data.name || t("list.default_title"), count: data.added, units: data.units, store: itemsStoreName() }),
-      "success"
-    );
+    const done = t("list.cart_done", { name: data.name || t("list.default_title"), count: data.added, units: data.units, store: itemsStoreName() });
+    // Jumbo: in een open bestelling die je aanpast (#367)? Dan zegt de melding welke; opslaan doe je op jumbo.com.
+    const amend = typeof jumboAmendNote === "function" ? jumboAmendNote(data.amendOrderId) : "";
+    message("#ah-list-items-message", amend ? `${done} ${amend}` : done, "success");
   } catch (error) {
     message("#ah-list-items-message", t("list.cart_failed", { error: error.message }));
   } finally {

@@ -2246,6 +2246,25 @@ def create_app() -> Quart:
     async def jumbo_cart():
         return await store_cart(jumbo, jumbo_error, jumbo.JumboAuthError)
 
+    # Open bestellingen (#367): live bij Jumbo, want ze veranderen nog; ze komen dus niet in de lokale kopie van Bestellingen.
+    @app.get("/api/jumbo/open-orders")
+    async def jumbo_open_orders():
+        try:
+            return jsonify({"orders": await jumbo.get_open_orders()})
+        except Exception as exc:  # noqa: BLE001
+            return jumbo_error(exc)
+
+    @app.post("/api/jumbo/open-orders/<order_id>/amend")
+    async def jumbo_open_order_amend(order_id: str):
+        """Begin met het aanpassen van een open bestelling, zoals de knop Aanpassen op jumbo.com.
+
+        Daarna gaan producten uit MealieShopper naar die bestelling. Opslaan of de wijziging weggooien doe je op jumbo.com.
+        """
+        try:
+            return jsonify(await jumbo.start_amend(order_id))
+        except Exception as exc:  # noqa: BLE001 - JumboBasketError is een ValueError met een eigen tekst: 400
+            return jumbo_error(exc)
+
     # Het Jumbo-lijstje: één lijstje, bewaard als lokale kopie en in dezelfde vorm als de AH-lijstjes.
 
     @app.get("/api/jumbo/lists")
@@ -2320,7 +2339,15 @@ def create_app() -> Quart:
         failed = {entry["productId"] for entry in result["failed"]}
         skipped += [entry["term"] or "" for entry in matched if entry["productId"] in failed]
         done = [entry for entry in matched if entry["productId"] not in failed]
-        return jsonify({"added": len(done), "units": sum(entry["quantity"] for entry in done), "name": snapshot.get("name"), "skippedItems": skipped})
+        return jsonify(
+            {
+                "added": len(done),
+                "units": sum(entry["quantity"] for entry in done),
+                "name": snapshot.get("name"),
+                "skippedItems": skipped,
+                "amendOrderId": result.get("amendOrderId"),  # de open bestelling die je aanpast (#367), anders None
+            }
+        )
 
     @app.post("/api/jumbo/list")
     async def jumbo_list_add():
