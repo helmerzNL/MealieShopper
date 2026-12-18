@@ -8,7 +8,7 @@ Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar
 
 ### Nieuw in 4.34.0
 
-Issue: [#367](https://github.com/helmerzNL/MealieShopper/issues/367) (met de aanroepen die de melder in de JavaScript van jumbo.com vond).
+Issue: [#367](https://github.com/helmerzNL/MealieShopper/issues/367) (met de aanroepen die de melder in de JavaScript van jumbo.com vond). Pull request: [#368](https://github.com/helmerzNL/MealieShopper/pull/368).
 
 - **Producten gaan naar de open bestelling die je aanpast.** Jumbo heeft naast het gewone mandje een aanpasmandje (`AMENDORDER`) voor een open bestelling die je aanpast, met de knop *Aanpassen* op jumbo.com. MealieShopper stuurde altijd naar het gewone mandje (`ECOMMERCE`): liep er een aanpassing, dan kwamen de producten in een nieuwe bestelling en bleef de open bestelling zoals hij was. Nu vraagt MealieShopper eerst welk mandje actief is. Pas je een bestelling aan, dan gaan de producten uit het weekmenu, een lijstje of een aanbieding naar die bestelling, en de melding na het toevoegen noemt het nummer. Zegt Jumbo dat de producten in een ander mandje kwamen dan gevraagd, dan stopt het toevoegen met een uitleg, in plaats van ze per product opnieuw (verkeerd) toe te voegen.
 - **Je open bestellingen in het tabblad Mandje.** Onder het Jumbo-mandje staan je open bestellingen (geplaatst, nog niet bezorgd), live opgehaald met dezelfde opgeslagen aanvraag als *Bestellingen*, met datum, bezorgen of ophalen en het totaal. Ze komen niet in de lokale kopie, want ze veranderen nog. Pas je een bestelling aan, dan staat bovenaan het mandje welke.
