@@ -3009,3 +3009,33 @@ class FrozenCubesIngredientTest(unittest.TestCase):
         self.assertEqual([line["unit"]["name"] for line in found], ["blokjes", "blokjes", "blokje"])
         self.assertEqual([line["quantity"] for line in found], [2, 2, 1])
         self.assertEqual([line["display"] for line in found], lines, "de regel op de boodschappenlijst blijft hetzelfde")
+
+
+class JumboOpenOrderBasketTest(test_jumbo.TempDataDirTest):
+    """Melding #367 (18 december 2026): "when an order is open, 'put in my Jumbo basket' either creates a stray basket or can't touch
+    the order". Jumbo heeft naast het gewone mandje een aanpasmandje (`AMENDORDER`) voor een open bestelling die je aanpast.
+    MealieShopper stuurde altijd `ECOMMERCE`: liep er een aanpassing, dan kwamen de producten in een nieuwe bestelling en bleef de
+    open bestelling zoals hij was. Gewichtsartikelen (SKU op `KGR`) stonden met aantal 1 in het mandje, omdat Jumbo het aantal als
+    kommagetal (`10.0`) geeft."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.link()
+        jumbo._access_cache.update(token="acc", expires_at=jumbo.time.time() + 3600)
+
+    def test_2026_12_18_products_go_into_the_order_you_are_changing(self) -> None:
+        amend: dict[str, Any] = {"id": "b1", "type": "AMENDORDER", "orderId": 1234567890, "totalProductCount": 1, "lines": []}
+        answers: list[dict[str, Any]] = [
+            {"activeBasket": {"__typename": "ActiveBasketResult", "basket": amend}},
+            {"addBasketLines": {"__typename": "Basket", **amend}},
+        ]
+        with mock.patch.object(jumbo, "_graphql", side_effect=answers) as graphql:
+            result: dict[str, Any] = run(jumbo.add_to_cart([{"productId": "123KGR", "quantity": 1}]))
+        sent: dict[str, Any] = graphql.call_args.args[1]["input"]
+        self.assertEqual(sent["type"], "AMENDORDER", "niet ECOMMERCE: dat wordt een nieuwe bestelling")
+        self.assertEqual(result["amendOrderId"], "1234567890")
+
+    def test_2026_12_18_weight_products_keep_their_quantity(self) -> None:
+        basket: dict[str, Any] = {"lines": [{"sku": "123KGR", "quantity": 10.0, "details": {"title": "Gehakt", "price": {"price": 99}}}]}
+        item: dict[str, Any] = jumbo.basket_summary(basket)["items"][0]
+        self.assertEqual((item["quantity"], item["price"]), (10, 9.9), "niet 1: Jumbo geeft het aantal als 10.0")

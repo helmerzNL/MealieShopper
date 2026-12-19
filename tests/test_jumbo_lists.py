@@ -315,7 +315,15 @@ class ListRoutesTest(TempDataDirTest):
             body = (await self.client.post("/api/jumbo/lists/JUMBO/cart")).get_json()
         search.assert_called_once_with("brood")
         self.assertEqual([(m["productId"], m["quantity"]) for m in add.call_args.args[0]], [("S1", 1), ("S9", 2)])
-        self.assertEqual((body["added"], body["units"], body["name"]), (2, 3, "Jumbo-lijstje"))
+        self.assertEqual((body["added"], body["units"], body["name"], body["amendOrderId"]), (2, 3, "Jumbo-lijstje", None))
+
+    async def test_list_to_cart_names_the_order_you_are_changing(self):
+        # Pas je een open bestelling aan (#367), dan komt het lijstje in die bestelling: de melding noemt het nummer.
+        await jumbo_lists.save_snapshot(LocalCopyTest.LIVE)
+        result = {"added": [], "failed": [], "cart": None, "amendOrderId": "123"}
+        with mock.patch.object(jumbo, "search_product", return_value=None), mock.patch.object(jumbo, "add_to_cart", return_value=result):
+            body = (await self.client.post("/api/jumbo/lists/JUMBO/cart")).get_json()
+        self.assertEqual(body["amendOrderId"], "123")
 
     async def test_list_to_cart_reports_lines_it_could_not_place(self):
         await jumbo_lists.save_snapshot(LocalCopyTest.LIVE)
