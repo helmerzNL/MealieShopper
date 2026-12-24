@@ -1226,6 +1226,7 @@ ADMIN_PATHS = {
     "/api/offers/ai/search",
     "/api/offers/ai/search/plan",
     "/api/offers/ai/search/status",
+    "/api/drinks/ai",  # de AI kiest de drank bij het weekmenu: kost een aanroep met de sleutel van de beheerder
     "/api/ah/auth",
     "/api/ah/explore",
     "/api/picnic/auth",

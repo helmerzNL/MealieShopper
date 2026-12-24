@@ -1415,12 +1415,13 @@ class OffersTabMarkupTest(AppTestCase):
         self.assertLess(section.index("offers-store-menu"), section.index('data-subtab="offers-items"'))
         self.assertEqual(
             re.findall(r'<a class="subtab[^"]*" data-subtab="([\w-]+)"', section),
-            ["offers-items", "offers-suggestions", "offers-history", "offers-watched"],
+            ["offers-items", "offers-suggestions", "offers-history", "offers-watched", "offers-drinks"],
         )
         self.assertIn('<div id="offers-items" class="subpanel is-active">', section)
         self.assertIn('<div id="offers-suggestions" class="subpanel">', section)
         self.assertIn('<div id="offers-history" class="subpanel">', section)
         self.assertIn('<div id="offers-watched" class="subpanel">', section)  # Gevolgde producten (4.27.0)
+        self.assertIn('<div id="offers-drinks" class="subpanel">', section)  # Drank bij het weekmenu (4.35.0, standaard verborgen)
         self.assertNotIn("offers-store-slot", section)
 
     def test_the_price_history_tab_is_wired_to_the_history_route(self):

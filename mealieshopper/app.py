@@ -38,6 +38,7 @@ from . import (
     crisp,
     crisp_orders,
     deals,
+    drinks,
     factory_reset,
     gc_watch,
     hellofresh,
@@ -245,6 +246,7 @@ def create_app() -> Quart:
     price_archive.register_routes(app)
     profile.register_routes(app)
     watched_products.register_routes(app)  # Gevolgde producten: losse artikelen met hun prijs per nacht
+    drinks.register_routes(app)  # Drank bij het weekmenu: het assortiment van Gall & Gall via AH (standaard uit)
 
     tasks.register(app)
 
@@ -1383,7 +1385,8 @@ def create_app() -> Quart:
     async def mealie_status():
         verify = (request.args.get("verify") or "").strip().lower() in {"1", "true", "yes"}
         # `dietTags`: of MealieShopper tags voor vegetarisch, vlees, vis en gevogelte in Mealie zet (4.22.0).
-        return jsonify({**await mealie.status(verify=verify), "dietTags": await recipe_nutrition.diet_tags_enabled()})
+        # `drinksEnabled` en `drinksAlcohol`: Drank bij het weekmenu en of daar wijn en bier bij mogen (drinks.py, standaard uit).
+        return jsonify({**await mealie.status(verify=verify), "dietTags": await recipe_nutrition.diet_tags_enabled(), **await drinks.settings()})
 
     @app.post("/api/mealie/auth")
     async def mealie_auth():

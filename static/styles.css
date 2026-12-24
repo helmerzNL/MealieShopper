@@ -5526,7 +5526,7 @@ body.has-onboarding {
 
 .about-version strong {
   margin-left: 6px;
-  font-family: var(--font-heading, inherit);
+  font-family: var(--font-heading);
   font-size: var(--text-2xl);
   overflow-wrap: anywhere;
 }
@@ -11611,4 +11611,190 @@ html.is-standalone .user-menu__item--standalone:not([hidden]) {
 
 .export-note {
   overflow-wrap: break-word;
+}
+
+/* Drank bij het weekmenu (drinks.js): per avondeten een kaart met de alcoholvrije drank (en wijn of bier), de drankbonus als raster
+   van kaarten en de favoriete dranken als lijst. Een favoriet heeft een gekleurd hartje, zoals het oog bij Prijs volgen. */
+.drinks-week {
+  margin: 12px 0;
+}
+
+.drinks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.drinks-meals,
+.drinks-favs {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drinks-meal {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.drinks-meal__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+.drinks-meal__day {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.drinks-meal__title {
+  font-family: var(--font-heading);
+  font-size: var(--text-ui);
+}
+
+.drinks-meal__reason {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.badge--drinks-source {
+  --badge: var(--muted);
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+
+.drinks-meal__picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+.drinks-pick {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.drinks-pick__label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.drinks-pick__style {
+  font-size: var(--text-md);
+}
+
+.drinks-pick__product {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.drinks-pick__product img,
+.drinks-pick__noimg,
+.drinks-card img {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+.drinks-pick__product div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drinks-pick__title {
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+}
+
+.drinks-pick__product small,
+.drinks-fav-item small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.drinks-pick__links,
+.drinks-card__links {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.drinks-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.drinks-choice .input {
+  width: auto;
+  max-width: 100%;
+}
+
+.drinks-kinds {
+  margin: 8px 0 12px;
+}
+
+.drinks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 10px;
+}
+
+.drinks-card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.drinks-card__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drinks-card__title {
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.drinks-percent {
+  color: var(--success-text);
+  font-size: var(--text-sm);
+}
+
+.drinks-fav.is-on {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.drinks-fav-item.is-bonus {
+  border-color: var(--success-border);
+  box-shadow: inset 4px 0 0 var(--success-text);
 }

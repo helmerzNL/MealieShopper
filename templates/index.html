@@ -927,6 +927,7 @@
           <a class="subtab" data-subtab="offers-suggestions" data-i18n="offers.tab.recipes"{% if not offers_recipes_visible %} hidden{% endif %} href="/offers/recipes" data-nav>Recepten</a>
           <a class="subtab" data-subtab="offers-history" data-i18n="offers.tab.history" href="/offers/history" data-nav>Prijsgeschiedenis</a>
           <a class="subtab" data-subtab="offers-watched" data-i18n="offers.tab.watched" href="/offers/watched" data-nav>Gevolgde producten</a>
+          <a class="subtab" data-subtab="offers-drinks" data-i18n="offers.tab.drinks"{% if not drinks_visible %} hidden{% endif %} href="/offers/drinks" data-nav>Drank</a>
         </nav>
         <div id="offers-items" class="subpanel is-active">
         <div class="box box--wide">
@@ -1135,6 +1136,53 @@
             <ul class="ohc-list" id="watched-list"></ul>
             <div class="ohc-detail" id="watched-detail"></div>
           </div>
+        </div>
+        </div>
+        <div id="offers-drinks" class="subpanel">
+        <div class="box box--wide">
+          <h2 data-i18n="drinks.title">Drank bij het weekmenu</h2>
+          <p class="muted" data-i18n="drinks.explain">Bij elk avondeten een alcoholvrije drank, en als je dat aanzet een wijn of bier, uit het assortiment van Gall & Gall bij Albert Heijn.</p>
+          <details class="help">
+            <summary data-i18n="common.help">Hoe werkt dit?</summary>
+            <p class="muted" data-i18n="drinks.explain_more">MealieShopper kiest per recept een soort drank uit een vaste lijst, op de naam en wat erin zit (vis, vlees, gevogelte of vegetarisch), en zoekt daar bij Albert Heijn een product bij: eerst wat in de bonus is, dan het goedkoopste. Met Andere drank kies je zelf; met Laat de AI kiezen kiest je AI-koppeling uit dezelfde lijst. De producten komen van ah.nl: Gall & Gall heeft geen koppeling voor apps, en MealieShopper leest gall.nl niet en logt daar niet in.</p>
+          </details>
+          <div class="toolbar drinks-week" role="group" aria-label="Week van het weekmenu" data-i18n-attr="aria-label:drinks.week">
+            <button class="icon-button" type="button" data-drinks-week="-1" aria-label="Vorige week" data-i18n-attr="aria-label:plan.prev_week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg></button>
+            <div class="week-label">
+              <strong id="drinks-week-range"></strong>
+              <span id="drinks-week-offset"></span>
+            </div>
+            <button class="icon-button" type="button" data-drinks-week="1" aria-label="Volgende week" data-i18n-attr="aria-label:plan.next_week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></button>
+          </div>
+          <div class="drinks-actions">
+            <button class="button button--secondary" type="button" id="drinks-reload" data-i18n="drinks.reload">Vernieuwen</button>
+            <button class="button button--secondary" type="button" id="drinks-ai" data-i18n="drinks.ai" hidden>Laat de AI kiezen</button>
+            <button class="button button--secondary" type="button" id="drinks-notes" data-i18n="drinks.notes">Zet als notitie in Mealie</button>
+          </div>
+          <div id="drinks-message"></div>
+          <ul class="drinks-meals" id="drinks-meals"></ul>
+        </div>
+        <div class="box box--wide">
+          <h2 data-i18n="drinks.bonus.title">Drankbonus</h2>
+          <p class="muted" id="drinks-bonus-source" data-i18n="drinks.bonus.source">Bier, wijn en alcoholvrij in de bonus van Albert Heijn deze week. Bron: ah.nl, het assortiment van Gall & Gall bij AH.</p>
+          <div class="segmented drinks-kinds" id="drinks-kinds" role="group" aria-label="Soort drank" data-i18n-attr="aria-label:drinks.kind.label"></div>
+          <div id="drinks-bonus-message"></div>
+          <div class="drinks-grid" id="drinks-bonus"></div>
+        </div>
+        <div class="box box--wide">
+          <h2 data-i18n="drinks.fav.title">Favoriete dranken</h2>
+          <p class="muted" data-i18n="drinks.fav.explain">Zoek een drank bij Albert Heijn en volg hem. Staat een favoriet in de bonus, dan zie je dat hier bovenaan en bij de drankbonus.</p>
+          <form id="drinks-search-form" class="watched-form" role="search">
+            <label class="searchbar">
+              <span class="visually-hidden" data-i18n="drinks.fav.search">Zoek een drank</span>
+              <svg class="searchbar__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>
+              <input class="input" id="drinks-search" type="search" placeholder="Zoek een wijn, bier of alcoholvrij" autocomplete="off" enterkeyhint="search" data-i18n-attr="placeholder:drinks.fav.search_ph">
+            </label>
+            <button class="button" type="submit" data-i18n="watched.search_submit">Zoeken</button>
+          </form>
+          <div id="drinks-fav-message"></div>
+          <ul class="watched-results" id="drinks-results"></ul>
+          <ul class="drinks-favs" id="drinks-favorites"></ul>
         </div>
         </div>
       </section>
@@ -1827,6 +1875,25 @@
               <p class="muted" data-i18n="mealie.diet_tags.help_more">Een tag die je zelf zette, blijft altijd staan. Klopt een tag van MealieShopper niet meer omdat het recept veranderde, dan haalt hij hem weg; haal jij er een weg, dan zet hij hem bij dat recept niet opnieuw. Uitzetten haalt geen tags weg. Recepten zoeken filtert ook zonder deze tags op vegetarisch, vlees, vis en gevogelte.</p>
             </details>
             <div id="mealie-diet-tags-message"></div>
+            <div class="appearance-setting fold__section">
+              <div class="appearance-setting__text">
+                <h3 id="mealie-drinks-label" data-i18n="mealie.drinks.title">Drank bij het weekmenu</h3>
+                <p class="muted" id="mealie-drinks-help" data-i18n="mealie.drinks.help">Bij elk avondeten een alcoholvrije drank uit het assortiment van Gall & Gall bij Albert Heijn, met de drankbonus en je favoriete dranken onder Aanbiedingen > Drank.</p>
+              </div>
+              <input type="checkbox" role="switch" class="switch" id="mealie-drinks" aria-labelledby="mealie-drinks-label" aria-describedby="mealie-drinks-help">
+            </div>
+            <div class="appearance-setting">
+              <div class="appearance-setting__text">
+                <h4 id="mealie-drinks-alcohol-label" data-i18n="mealie.drinks.alcohol">Ook wijn en bier voorstellen</h4>
+                <p class="muted" id="mealie-drinks-alcohol-help" data-i18n="mealie.drinks.alcohol_help">Naast de alcoholvrije drank een wijn of bier die bij het gerecht past. Uit: alleen alcoholvrij, ook in de drankbonus.</p>
+              </div>
+              <input type="checkbox" role="switch" class="switch" id="mealie-drinks-alcohol" aria-labelledby="mealie-drinks-alcohol-label" aria-describedby="mealie-drinks-alcohol-help">
+            </div>
+            <details class="help">
+              <summary data-i18n="common.help">Hoe werkt dit?</summary>
+              <p class="muted" data-i18n="mealie.drinks.help_more">Gall & Gall heeft geen koppeling voor apps en staat niet toe dat gall.nl automatisch wordt uitgelezen. Albert Heijn verkoopt bier, wijn en alcoholvrij uit het assortiment van Gall & Gall, dus MealieShopper zoekt de producten en de bonus bij AH, zonder AH-account. Er wordt niets besteld en niets in je mandje gezet. Een notitie in Mealie komt er alleen als je op de knop drukt.</p>
+            </details>
+            <div id="mealie-drinks-message"></div>
             <section class="fold__section mealie-nutrition" aria-labelledby="mealie-nutrition-title">
               <h3 id="mealie-nutrition-title" data-i18n="mealie.nutrition.title">Voedingswaarden van AH-recepten aanvullen</h3>
               <p class="muted" data-i18n="mealie.nutrition.help">Vult de voedingswaarden aan van Allerhande-recepten die je vóór versie 4.4.1 importeerde.</p>
@@ -2640,6 +2707,7 @@
     <script src="{{ url_for('static', filename='ai_review.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='offers_history.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='watched.js', v=config.ASSET_VERSION) }}"></script>
+    <script src="{{ url_for('static', filename='drinks.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='profile.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='appearance.js', v=config.ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='updates.js', v=config.ASSET_VERSION) }}"></script>

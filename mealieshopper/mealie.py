@@ -1367,6 +1367,27 @@ async def link_step_ingredients(slug: Any, step_id: Any, references: Any) -> dic
     return {"slug": clean, "stepId": step, "refs": wanted}
 
 
+async def set_recipe_note(slug: str, title: str, text: str, aliases: tuple[str, ...] = ()) -> bool:
+    """Zet één notitie met deze titel bij een recept in Mealie, of werk hem bij (de drank bij het weekmenu, drinks.py). Een notitie
+    met een van de `aliases` (dezelfde notitie in de andere taal) wordt vervangen. Haalt het recept eerst opnieuw op, zodat de andere
+    notities blijven staan zoals ze nu in Mealie zijn. Geeft of er iets veranderde."""
+    clean = valid_slug(slug)
+    recipe = await _fetch_recipe(clean)
+    notes = [note for note in recipe.get("notes") or [] if isinstance(note, dict)]
+    names = {title, *aliases}
+    ours = [note for note in notes if str(note.get("title") or "").strip() in names]
+    if len(ours) == 1 and str(ours[0].get("title") or "").strip() == title and str(ours[0].get("text") or "") == text:
+        return False
+    kept = [note for note in notes if note not in ours]
+    base, token = await _configured()
+    response = await _client().patch(
+        f"{base}/api/recipes/{clean}", headers=_headers(token), json={"notes": [*kept, {"title": title, "text": text}]}, timeout=30
+    )
+    if response.status_code >= 400:
+        raise _mealie_error(response, "Notitie zetten in Mealie mislukt", "Saving the note in Mealie failed")
+    return True
+
+
 async def update_recipe_nutrition(slug: str, fields: dict[str, str]) -> None:
     """Zet de voedingswaarden van een recept in Mealie (`PATCH /api/recipes/{slug}`). Mealie vervangt het hele blok, dus
     `fields` bevat ook wat er al stond; tekst zonder eenheid, zoals Mealie ze na een import zelf bewaart."""

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from quart import Quart, jsonify, request
 
-from . import auth, mealie, recipe_nutrition
+from . import auth, drinks, mealie, recipe_nutrition
 from .i18n import tr
 
 SETTING_BASE_URL = "PUBLIC_BASE_URL"
@@ -125,6 +125,7 @@ async def settings_payload() -> dict[str, Any]:
         "mcpTools": await tools_payload(),
         "weekStart": await mealie.week_start_setting(),  # "" = zoals in Mealie, "0".."6" = vaste dag (0 = zondag)
         "dietTags": await recipe_nutrition.diet_tags_enabled(),  # tags uit de ingrediënten in Mealie zetten (4.22.0)
+        **await drinks.settings(),  # drank bij het weekmenu en of daar wijn en bier bij mogen (4.35.0), standaard uit
         "loginOn": await auth.auth_required() and await auth.credentials_exist(),
     }
 
@@ -138,7 +139,9 @@ def register_routes(app: Quart) -> None:
     @app.put("/api/server-settings")
     async def server_settings_put():
         body = await request.get_json(silent=True)
-        if not isinstance(body, dict) or not ({"publicBaseUrl", "mcpEnabled", "mcpTools", "weekStart", "dietTags"} & set(body)):
+        if not isinstance(body, dict) or not (
+            {"publicBaseUrl", "mcpEnabled", "mcpTools", "weekStart", "dietTags", "drinksEnabled", "drinksAlcohol"} & set(body)
+        ):
             return jsonify({"error": tr("Geen instelling opgegeven.", "No setting given.")}), 400
         updates: dict[str, str] = {}
         if "publicBaseUrl" in body:
@@ -158,6 +161,11 @@ def register_routes(app: Quart) -> None:
             if not isinstance(body["dietTags"], bool):
                 return jsonify({"error": tr("dietTags moet waar of onwaar zijn.", "dietTags must be true or false.")}), 400
             updates[recipe_nutrition.SETTING_DIET_TAGS] = "1" if body["dietTags"] else "0"
+        for field, key in (("drinksEnabled", drinks.SETTING_ENABLED), ("drinksAlcohol", drinks.SETTING_ALCOHOL)):
+            if field in body:
+                if not isinstance(body[field], bool):
+                    return jsonify({"error": tr(f"{field} moet waar of onwaar zijn.", f"{field} must be true or false.")}), 400
+                updates[key] = "1" if body[field] else "0"
         if "weekStart" in body:
             # null of "" = zoals in Mealie; 0 (zondag) t/m 6 (zaterdag) = een vaste dag.
             day = body["weekStart"]
