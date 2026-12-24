@@ -209,7 +209,7 @@ function drinksFavoriteHtml(product) {
       ${image}
       <div>
         <strong>${escapeHtml(product.title)}</strong>
-        <small>${escapeHtml([t(DRINK_KINDS[product.kind] || "drinks.kind.misc"), product.unitSize].filter(Boolean).join(" · "))} · ${escapeHtml(formatPrice(product.price))}</small>
+        <small>${escapeHtml([t(DRINK_KINDS[product.kind] || "drinks.kind.misc"), product.unitSize, formatPrice(product.price)].filter(Boolean).join(" · "))}</small>
         <span>${state_}</span>
       </div>
       <div class="drinks-pick__links">${drinksFavoriteButton(product)}${drinksStoreLink(product.url)}</div>

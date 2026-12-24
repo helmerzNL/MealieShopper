@@ -29,6 +29,7 @@ from mealieshopper import (  # noqa: E402
     auth,
     auth_password,
     backup,
+    drinks,
     factory_reset,
     image_cache,
     loose_names,
@@ -433,6 +434,24 @@ class RoundTripTest(BackupCase):
         self.assertEqual((await self.restore(data))["status"], "done")
         self.assertFalse(await loose_names.reject("jumbo", "~kersen"), "de afwijzing was er al")
         self.assertTrue(await loose_names.restore("jumbo", "~kersen"))
+
+    async def test_a_chosen_drink_comes_back_with_a_restore(self) -> None:
+        # De drank die je zelf bij een recept koos (drinks.py, issue #369) is werk van de gebruiker: zonder de back-up valt het recept
+        # na een herstel terug op de regel. Aan of uit (en wijn en bier) zijn gewone instellingen en gaan ook mee.
+        self.assertIn("drink_styles", backup.DATA_TABLES)
+        self.assertEqual(backup.PARTS["drinks"], ("drink_styles",))
+        await backup.ensure_schemas()
+        await auth.set_setting(drinks.SETTING_ENABLED, "1")
+        await drinks.set_style("pasta-pesto", "red_light", user="admin")
+        response, data = await self.make()
+        self.assertEqual(response.status_code, 200)
+        self.wipe()
+        await auth.set_setting(drinks.SETTING_ENABLED, "0")
+        self.assertEqual(await drinks._saved(), {})
+        self.assertEqual((await self.restore(data))["status"], "done")
+        saved = (await drinks._saved())["pasta-pesto"]
+        self.assertEqual((saved["style"], saved["alcohol_free"], saved["source"]), ("red_light", drinks.PAIR["red_light"], "user"))
+        self.assertTrue(await drinks.enabled())
 
     async def test_the_offer_history_read_model_is_rebuilt_by_a_restore(self) -> None:
         # Het leesmodel van de aanbiedingsgeschiedenis (offer_history_index.py) is afgeleid: niet in de back-up, wel opnieuw

@@ -269,6 +269,7 @@ class DrinksAppTest(AppTestCase):
         auth._INITIALIZED = False
         drinks._search_cache.clear()
         self.searches: list[str] = []
+        self.loads: list[Any] = []
         self.plan = [
             entry("2026-12-21", "zalm-uit-de-oven", "Zalm uit de oven", ["2 zalmfilets", "citroen"]),
             entry("2026-12-22", "spaghetti-bolognese", "Spaghetti bolognese", ["250 g rundergehakt", "spaghetti"]),
@@ -289,6 +290,7 @@ class DrinksAppTest(AppTestCase):
             return self.plan
 
         async def load(store: str, week: Any = None) -> dict[str, Any]:
+            self.loads.append(week)
             items = [offer("12", "Alcoholvrije witte wijn sauvignon blanc", 4.49, 4.99), offer("41", "Merlot", 3.0, 3.99), offer("99", "Grolsch")]
             return {"offers": items, "syncedAt": "2026-12-21T05:00:00+00:00", "week": {"from": "2026-12-21", "until": "2026-12-27"}}
 
@@ -313,7 +315,11 @@ class DrinksAppTest(AppTestCase):
 
     async def test_off_by_default_nothing_is_asked_and_the_tab_is_hidden(self):
         self.assertEqual(await self.week(), {"enabled": False, "meals": []})
-        self.assertEqual(self.searches, [])
+        self.assertEqual((await self.client.get("/api/drinks/bonus?week=2026-12-21")).get_json(), {"enabled": False})
+        self.assertEqual((await self.client.get("/api/drinks/favorites?week=2026-12-21")).get_json(), {"enabled": False, "products": []})
+        with mock.patch.object(watched_products, "search", mock.AsyncMock(side_effect=AssertionError("geen zoekopdracht"))):
+            self.assertEqual((await self.client.get("/api/drinks/search?q=merlot")).get_json(), {"products": []})
+        self.assertEqual((self.searches, self.loads), ([], []), "uit: geen zoekopdracht bij AH en geen bonus geladen")
         page = (await self.client.get("/offers/drinks")).get_data(as_text=True)
         self.assertRegex(page, r'data-subtab="offers-drinks"[^>]*\shidden')
         settings = (await self.client.get("/api/server-settings")).get_json()

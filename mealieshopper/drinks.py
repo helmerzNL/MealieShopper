@@ -34,7 +34,7 @@ from typing import Any
 import aiosqlite
 from quart import Quart, jsonify, request
 
-from . import ah, ah_orders, ai_review, auth, mealie, offer_categories, offers, recipe_diet, request_body, watched_products
+from . import ah, ah_orders, ai_review, auth, compute, mealie, offer_categories, offers, recipe_diet, request_body, watched_products
 from .ai_review import AiError
 from .i18n import current_lang, tr
 
@@ -336,6 +336,11 @@ def _offer(item: dict[str, Any]) -> dict[str, Any]:
     return {**{key: item.get(key) for key in keys}, "percent": saving_percent(item)}
 
 
+def _snapshots(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """De zoekresultaten van AH als producten zoals de gevolgde producten ze tonen. Puur (via `compute.run`)."""
+    return [point for point in (watched_products.snapshot("ah", item) for item in found) if point]
+
+
 async def _search(query: str) -> list[dict[str, Any]]:
     """Anoniem zoeken bij AH in het tempo van de app (`ah_orders.polite`), met een bewaard resultaat van hooguit `SEARCH_TTL` seconden."""
     key = fold(query)
@@ -343,7 +348,7 @@ async def _search(query: str) -> list[dict[str, Any]]:
     if cached and time.monotonic() - cached[0] < SEARCH_TTL:
         return cached[1]
     found = await ah_orders.polite(lambda: ah.search_products(query, SEARCH_LIMIT))
-    products = [point for point in (watched_products.snapshot("ah", item) for item in found) if point]
+    products = await compute.run(_snapshots, found)
     if len(_search_cache) >= SEARCH_CACHE_MAX:
         _search_cache.pop(min(_search_cache, key=lambda name: _search_cache[name][0]))
     _search_cache[key] = (time.monotonic(), products)
@@ -352,21 +357,31 @@ async def _search(query: str) -> list[dict[str, Any]]:
 
 async def _find(key: str, spec: dict[str, Any], alcohol_free: bool, bonus_ids: set[str]) -> dict[str, Any] | None:
     """Het product bij een stijl; zonder treffer dat van de terugvalstijl (`fallback`), met in `style` welke stijl het werd."""
-    chosen = pick(await _search(spec["query"]), spec, alcohol_free, bonus_ids)
+    chosen = await compute.run(pick, await _search(spec["query"]), spec, alcohol_free, bonus_ids)
     if chosen is None and spec.get("fallback"):
         key = spec["fallback"]
         backup = ALCOHOL_FREE[key] if alcohol_free else WINE[key]
-        chosen = pick(await _search(backup["query"]), backup, alcohol_free, bonus_ids)
+        chosen = await compute.run(pick, await _search(backup["query"]), backup, alcohol_free, bonus_ids)
     return {**chosen, "style": key} if chosen else None
+
+
+def drink_offers(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """De aanbiedingen in de categorie `bier_wijn`. Puur (via `compute.run`): een bonusweek telt honderden aanbiedingen."""
+    return [item for item in items if item.get("category") == "bier_wijn"]
+
+
+def ah_ids(keys: Iterable[str]) -> set[str]:
+    """De product-id's van AH uit de sleutels van de gevolgde producten (`ah:<id>`). Puur (via `compute.run`)."""
+    return {key.split(":", 1)[1] for key in keys if key.startswith("ah:")}
 
 
 async def _bonus_items(week: Any) -> list[dict[str, Any]]:
     data = await offers.load("ah", week)
-    return [item for item in data.get("offers") or [] if item.get("category") == "bier_wijn"]
+    return await compute.run(drink_offers, list(data.get("offers") or []))
 
 
 async def _favorite_ids() -> set[str]:
-    return {key.split(":", 1)[1] for key in await watched_products.keys() if key.startswith("ah:")}
+    return await compute.run(ah_ids, list(await watched_products.keys()))
 
 
 # --- de week ---------------------------------------------------------------------------------------------------------
@@ -375,6 +390,11 @@ async def _favorite_ids() -> set[str]:
 async def _saved() -> dict[str, dict[str, Any]]:
     async with _connect() as conn:
         rows = await conn.execute_fetchall("SELECT * FROM drink_styles")
+    return await compute.run(_by_recipe, list(rows))
+
+
+def _by_recipe(rows: list[Any]) -> dict[str, dict[str, Any]]:
+    """De bewaarde keuzes per recept: een rij per recept dat ooit een eigen keuze kreeg. Puur (via `compute.run`)."""
     return {row["recipe"]: dict(row) for row in rows}
 
 
@@ -410,24 +430,54 @@ def choose(meal: dict[str, Any], saved: dict[str, dict[str, Any]]) -> dict[str, 
     return {"style": style, "alcoholFree": PAIR[style], "source": "rule", "reason": ""}
 
 
-async def week(start: str, end: str) -> dict[str, Any]:
-    """De drank bij elke maaltijd van het weekmenu tussen `start` en `end`, met het product bij AH (alcoholvrij, en wijn of bier als
-    dat aanstaat)."""
-    if not await enabled():
-        return {"enabled": False, "meals": []}
-    alcohol = await with_alcohol()
-    meals = meals_of(await mealie.get_meal_plan_with_recipes(start, end))
-    saved = await _saved()
-    try:
-        bonus_ids = {str(item.get("id")) for item in await _bonus_items(start)}
-    except ValueError:
-        bonus_ids = set()
+def offer_ids(items: list[dict[str, Any]]) -> set[str]:
+    """De product-id's van de aanbiedingen. Puur (via `compute.run`)."""
+    return {str(item.get("id")) for item in items}
+
+
+def plan(
+    entries: list[dict[str, Any]], saved: dict[str, dict[str, Any]], alcohol: bool
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, tuple[dict[str, Any], bool]]]:
+    """De maaltijden van het weekmenu, de stijl bij elk ervan en de stijlen om bij AH te zoeken (elke stijl een keer). Puur (via
+    `compute.run`): de regels en `recipe_diet` lopen over alle ingrediëntregels van de week."""
+    meals = meals_of(entries)
     chosen = [choose(meal, saved) for meal in meals]
     specs: dict[str, tuple[dict[str, Any], bool]] = {}
     for choice in chosen:
         specs[choice["alcoholFree"]] = (ALCOHOL_FREE[choice["alcoholFree"]], True)
         if alcohol:
             specs[choice["style"]] = (WINE[choice["style"]], False)
+    return meals, chosen, specs
+
+
+def week_rows(
+    meals: list[dict[str, Any]], chosen: list[dict[str, Any]], found: dict[str, dict[str, Any] | None], favorites: set[str], alcohol: bool
+) -> list[dict[str, Any]]:
+    """Een regel per maaltijd met de stijl en de producten, met of een product een favoriet is. Puur (via `compute.run`): kopieert
+    de producten, zodat twee maaltijden met dezelfde stijl elk hun eigen woordenboek krijgen."""
+    result = []
+    for meal, choice in zip(meals, chosen):
+        products: dict[str, dict[str, Any] | None] = {}
+        for slot, key in (("alcoholFree", choice["alcoholFree"]), ("wine", choice["style"] if alcohol else None)):
+            product = found.get(key) if key else None
+            products[slot] = {**product, "favorite": str(product.get("productId")) in favorites} if product else None
+        result.append({key: meal[key] for key in ("date", "entryType", "title", "slug", "recipeUrl")} | choice | {"products": products})
+    return result
+
+
+async def week(start: str, end: str) -> dict[str, Any]:
+    """De drank bij elke maaltijd van het weekmenu tussen `start` en `end`, met het product bij AH (alcoholvrij, en wijn of bier als
+    dat aanstaat)."""
+    if not await enabled():
+        return {"enabled": False, "meals": []}
+    alcohol = await with_alcohol()
+    entries = await mealie.get_meal_plan_with_recipes(start, end)
+    saved = await _saved()
+    try:
+        bonus_ids = await compute.run(offer_ids, await _bonus_items(start))
+    except ValueError:
+        bonus_ids = set()
+    meals, chosen, specs = await compute.run(plan, entries, saved, alcohol)
     found: dict[str, dict[str, Any] | None] = {}
     errors: list[str] = []
     for key, (spec, alcohol_free) in specs.items():
@@ -437,14 +487,7 @@ async def week(start: str, end: str) -> dict[str, Any]:
             log.info("Drank: zoeken naar %s bij AH mislukt: %s", spec["query"], exc)
             found[key] = None
             errors.append(str(exc) or type(exc).__name__)
-    favorites = await _favorite_ids()
-    result = []
-    for meal, choice in zip(meals, chosen):
-        products = {"alcoholFree": found.get(choice["alcoholFree"]), "wine": found.get(choice["style"]) if alcohol else None}
-        for product in products.values():
-            if product:
-                product["favorite"] = str(product.get("productId")) in favorites
-        result.append({key: meal[key] for key in ("date", "entryType", "title", "slug", "recipeUrl")} | choice | {"products": products})
+    result = await compute.run(week_rows, meals, chosen, found, await _favorite_ids(), alcohol)
     return {
         "enabled": True,
         "alcohol": alcohol,
@@ -557,6 +600,12 @@ def ai_read(data: Any, meals: list[dict[str, Any]]) -> dict[str, tuple[str, str]
     return chosen
 
 
+def ai_meals(entries: list[dict[str, Any]], saved: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """De maaltijden voor de AI: zonder eigen keuze, elk recept een keer, hooguit `AI_MAX_MEALS`. Puur (via `compute.run`)."""
+    meals = [meal for meal in meals_of(entries) if (saved.get(meal["slug"]) or {}).get("source") != "user"]
+    return list({meal["slug"]: meal for meal in meals}.values())[:AI_MAX_MEALS]
+
+
 async def ai_choose(start: str, end: str, user: str | None = None) -> dict[str, Any]:
     """Laat de AI de wijn of het bier kiezen bij de maaltijden van de week die nog geen eigen keuze hebben. Eén aanvraag; de keuze
     wordt bewaard en gaat voor de regel."""
@@ -568,10 +617,7 @@ async def ai_choose(start: str, end: str, user: str | None = None) -> dict[str, 
     key, _ = await ai_review.api_key(provider)
     model = await ai_review.model_of(provider)
     saved = await _saved()
-    meals = [
-        meal for meal in meals_of(await mealie.get_meal_plan_with_recipes(start, end)) if (saved.get(meal["slug"]) or {}).get("source") != "user"
-    ]
-    meals = list({meal["slug"]: meal for meal in meals}.values())[:AI_MAX_MEALS]
+    meals = await compute.run(ai_meals, await mealie.get_meal_plan_with_recipes(start, end), saved)
     if not meals:
         return {"chosen": 0, "meals": 0}
     data, tokens = await ai_review._call(
@@ -592,8 +638,8 @@ async def bonus(week_day: Any) -> dict[str, Any]:
         return {"enabled": False}
     alcohol = await with_alcohol()
     data = await offers.load("ah", week_day)
-    items = [item for item in data.get("offers") or [] if item.get("category") == "bier_wijn"]
-    groups = bonus_groups(items, await _favorite_ids(), alcohol)
+    items = await compute.run(drink_offers, list(data.get("offers") or []))
+    groups = await compute.run(bonus_groups, items, await _favorite_ids(), alcohol)
     return {"enabled": True, "alcohol": alcohol, "syncedAt": data.get("syncedAt"), "week": data.get("week"), **groups}
 
 
@@ -605,11 +651,19 @@ async def favorites(week_day: Any = None) -> dict[str, Any]:
     alcohol = await with_alcohol()
     listing = await watched_products.listing("ah")
     try:
-        bonus_items = {str(item.get("id")): item for item in (await offers.load("ah", week_day)).get("offers") or []} if week_day else {}
+        week_offers = list((await offers.load("ah", week_day)).get("offers") or []) if week_day else []
     except ValueError:
-        bonus_items = {}
+        week_offers = []
+    products = await compute.run(favorite_rows, list(listing["products"]), week_offers, alcohol)
+    return {"enabled": True, "alcohol": alcohol, "products": products, "inBonus": sum(1 for item in products if item["inBonus"])}
+
+
+def favorite_rows(listing: list[dict[str, Any]], week_offers: list[dict[str, Any]], alcohol: bool) -> list[dict[str, Any]]:
+    """De gevolgde producten die drank zijn (zonder wijn en bier alleen alcoholvrij), met de aanbieding van de week erbij, die in
+    de bonus eerst. Puur (via `compute.run`): een regex per gevolgd product en een woordenboek van alle aanbiedingen van de week."""
+    bonus_items = {str(item.get("id")): item for item in week_offers}
     products = []
-    for product in listing["products"]:
+    for product in listing:
         kind = drink_kind(product.get("title"))
         if kind is None or (not alcohol and kind != "alcohol_free"):
             continue
@@ -630,7 +684,7 @@ async def favorites(week_day: Any = None) -> dict[str, Any]:
             }
         )
     products.sort(key=lambda item: (not item["inBonus"], fold(item["title"])))
-    return {"enabled": True, "alcohol": alcohol, "products": products, "inBonus": sum(1 for item in products if item["inBonus"])}
+    return products
 
 
 async def search(query: Any) -> dict[str, Any]:
@@ -640,13 +694,19 @@ async def search(query: Any) -> dict[str, Any]:
         return {"products": []}
     alcohol = await with_alcohol()
     found = await watched_products.search("ah", query, 30)
+    products = await compute.run(drink_results, list(found.get("products") or []), alcohol)
+    return {"products": products[: watched_products.SEARCH_LIMIT], "fromUrl": bool(found.get("fromUrl"))}
+
+
+def drink_results(found: list[dict[str, Any]], alcohol: bool) -> list[dict[str, Any]]:
+    """Alleen de zoekresultaten die drank zijn, met het soort erbij. Puur (via `compute.run`)."""
     products = []
-    for product in found.get("products") or []:
+    for product in found:
         kind = drink_kind(product.get("title"))
         if kind is None or (not alcohol and kind != "alcohol_free"):
             continue
         products.append({**product, "kind": kind})
-    return {"products": products[: watched_products.SEARCH_LIMIT], "fromUrl": bool(found.get("fromUrl"))}
+    return products
 
 
 # --- notitie in Mealie (alleen op een knop) --------------------------------------------------------------------------
