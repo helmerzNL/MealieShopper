@@ -2090,6 +2090,43 @@ async function saveWeekStart(event) {
   await refreshMealieStatus();
 }
 
+// Drank bij het weekmenu (drinks.py, 4.35.0; alleen de beheerder kan opslaan): het tabblad Aanbiedingen > Drank staat er alleen als
+// het aanstaat, en de tweede schakelaar (ook wijn en bier) heeft alleen zin als de eerste aanstaat.
+function applyDrinksSettings(data) {
+  const enabled = data.drinksEnabled === true;
+  const toggle = $("#mealie-drinks");
+  const alcohol = $("#mealie-drinks-alcohol");
+  if (toggle) toggle.checked = enabled;
+  if (alcohol) {
+    alcohol.checked = data.drinksAlcohol === true;
+    alcohol.disabled = !enabled;
+  }
+  const tab = document.querySelector('.subtab[data-subtab="offers-drinks"]');
+  if (tab) tab.hidden = !enabled;
+}
+
+async function saveDrinks(event) {
+  const toggle = event.currentTarget;
+  const field = toggle.id === "mealie-drinks-alcohol" ? "drinksAlcohol" : "drinksEnabled";
+  message("#mealie-drinks-message", "");
+  toggle.disabled = true;
+  try {
+    const saved = await jsonFetch("/api/server-settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: toggle.checked }),
+    });
+    applyDrinksSettings(saved);
+    const key = field === "drinksAlcohol" ? (saved.drinksAlcohol ? "mealie.drinks.alcohol_on" : "mealie.drinks.alcohol_off") : saved.drinksEnabled ? "mealie.drinks.on" : "mealie.drinks.off";
+    message("#mealie-drinks-message", t(key), "success");
+  } catch (error) {
+    toggle.checked = !toggle.checked;
+    message("#mealie-drinks-message", error.message);
+  } finally {
+    toggle.disabled = field === "drinksAlcohol" && !$("#mealie-drinks").checked;
+  }
+}
+
 // Tags voor vegetarisch, veganistisch, vlees, vis en gevogelte in Mealie zetten (4.22.0; alleen de beheerder kan opslaan).
 async function saveDietTags(event) {
   const toggle = event.currentTarget;
@@ -2169,6 +2206,7 @@ function renderMealieStatus(data, { verified = false } = {}) {
   if (typeof recipeSearchMealieChanged === "function") recipeSearchMealieChanged(); // en bladert er zonder zoekterm doorheen
   const dietTags = $("#mealie-diet-tags");
   if (dietTags && typeof data.dietTags === "boolean") dietTags.checked = data.dietTags; // tags uit de ingrediënten (4.22.0)
+  if (typeof data.drinksEnabled === "boolean") applyDrinksSettings(data); // drank bij het weekmenu (4.35.0)
   if (typeof renderAhPlannerButton === "function") renderAhPlannerButton(); // Naar weekmenu (ah_planner.js) vraagt Mealie
   // Eerst de eerste dag van de week, zodat het weekmenu meteen de goede week ophaalt.
   const weekChanged = applyWeekStart(data.weekStart);
@@ -3260,6 +3298,8 @@ $("#mealie-unlink").addEventListener("click", (event) => unlinkWithConfirm(event
 $("#ah-unlink").addEventListener("click", (event) => unlinkWithConfirm(event.currentTarget, STORES.ah.name, unlinkAh));
 $("#mealie-week-start").addEventListener("change", saveWeekStart);
 $("#mealie-diet-tags").addEventListener("change", saveDietTags);
+$("#mealie-drinks").addEventListener("change", saveDrinks);
+$("#mealie-drinks-alcohol").addEventListener("change", saveDrinks);
 $("#mealie-nutrition-start").addEventListener("click", startNutritionBackfill);
 $("#mealie-nutrition-stop").addEventListener("click", stopNutritionBackfill);
 $("#open-mealie-setup").addEventListener("click", () => openLinkBlock("mealie"));

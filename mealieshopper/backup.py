@@ -67,6 +67,7 @@ from . import (
     cart_memory,
     crisp,
     crisp_orders,
+    drinks,
     hellofresh,
     json_pieces,
     jumbo,
@@ -169,6 +170,7 @@ DATA_TABLES = (
     "user_profiles",
     "cart_choices",
     "pantry_items",  # per gebruiker: het product dat je bij een ingrediënt koos en wat je altijd in huis hebt (cart_memory.py)
+    "drink_styles",  # de drank die je zelf (of een AI) bij een recept koos (drinks.py): werk van de gebruiker
 )
 # Tabellen met een rij per gebruiker (`user_id`): een rij van iemand die op deze installatie niet bestaat, gaat niet terug.
 USER_TABLES = frozenset({"user_profiles", "cart_choices", "pantry_items"})
@@ -239,6 +241,8 @@ PLAIN_SETTINGS = frozenset(
         server_settings.SETTING_MCP,
         server_settings.SETTING_TOOLS_OFF,
         mealie.SETTING_WEEK_START,
+        drinks.SETTING_ENABLED,
+        drinks.SETTING_ALCOHOL,
     }
 )
 MAX_SETTING_CHARS = 20_000
@@ -292,6 +296,7 @@ PARTS: dict[str, tuple[str, ...]] = {
     "productLinks": ("product_links", "shared_link_rejections", "loose_names"),
     "profiles": ("user_profiles",),
     "cartMemory": ("cart_choices", "pantry_items"),
+    "drinks": ("drink_styles",),  # de drank bij de recepten van het weekmenu (4.35.0)
     # De keuzes zonder geheim (PLAIN_SETTINGS) en de stand van de automatische synchronisatie van de aanbiedingen.
     "settings": ("offers_schedule",),
 }
@@ -314,6 +319,7 @@ COUNT_GROUPS: dict[str, tuple[str, ...]] = {
     "judgements": ("offer_rejections", "offer_verdicts", "ai_recipe_matches"),
     "profiles": ("user_profiles",),
     "cartMemory": ("cart_choices", "pantry_items"),
+    "drinks": ("drink_styles",),
 }
 
 SCHEMA_OWNERS = (
@@ -322,6 +328,7 @@ SCHEMA_OWNERS = (
     ah_recipes,
     cart_memory,
     crisp_orders,
+    drinks,
     hellofresh,
     jumbo_lists,
     jumbo_orders,
