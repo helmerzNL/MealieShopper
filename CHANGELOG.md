@@ -2,6 +2,24 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.0
+
+*English summary: The check list now searches the store in Dutch when an ingredient in Mealie has an English name. The stores are Dutch, so "bell pepper" and "bay leaf" found nothing at Jumbo and "whipping cream" gave clotted cream. MealieShopper already had a fixed list with English and Dutch ingredient names for the recipe suggestions; the check list now uses it too, for every store. Only a name that is translated completely is searched in Dutch, and if the store finds nothing, the English name is searched after all. The name in Mealie, on the shopping list and in the check list does not change, earlier choices stay, and what you type in a search field is searched literally. Dutch names are searched as before; only a word that is in the list as well, such as "noodles", changes ("noedels").*
+
+### Nieuw in 4.35.0
+
+Issue: [#371](https://github.com/helmerzNL/MealieShopper/issues/371). Pull request: [#372](https://github.com/helmerzNL/MealieShopper/pull/372).
+
+- **De controlelijst zoekt een Engelse naam uit Mealie in het Nederlands.** De winkels zijn Nederlands: "bell pepper" en "bay leaf" gaven bij Jumbo niets, en "whipping cream" gaf clotted cream. De vaste woordenlijst van de receptvoorstellen geldt nu ook voor de zoekopdracht van de controlelijst, bij elke winkel, ook met *Liever biologisch*. Er gaat niets naar een vertaaldienst.
+- Alleen een naam die helemaal vertaald is, wordt in het Nederlands gezocht: "ground cumin" blijft Engels en wordt geen "ground komijn". Vindt de winkel niets op de Nederlandse naam, dan zoekt MealieShopper alsnog op de Engelse.
+- De naam in Mealie, op de boodschappenlijst en in de controlelijst blijft zoals hij is, en wat je eerder koos, blijft bij die naam onthouden. Wat je zelf in een zoekveld typt, wordt letterlijk gezocht. Een Nederlandse naam wordt gezocht zoals voorheen; alleen een woord dat ook in de lijst staat, zoals "noodles", wordt "noedels".
+- De woordenlijst kent nu ook "celery stick", "chicken thigh fillet", "peeled tomato" en "red chilli"; dat geldt ook voor de receptvoorstellen.
+
+### Tests in 4.35.0
+
+- `tests/test_cart_english.py` (nieuw): de winkel krijgt de Nederlandse naam en de regel houdt de Engelse, de terugval op de Engelse naam, een Nederlandse naam zonder resultaat wordt één keer gezocht, een getypte zoekterm blijft letterlijk, *Liever biologisch*, en een eerdere keuze onder de Engelse naam.
+- `tests/test_offer_translate.py`: de zoekterm voor de winkel, namen die half vertaald zouden zijn, en Nederlandse namen die niet veranderen.
+
 ## v4.34.0
 
 *English summary: MealieShopper can now add to an open Jumbo order. Jumbo has a second basket for an order you are changing (the "Aanpassen" button on jumbo.com). MealieShopper always sent products to the regular basket, so while you were changing an order they ended up in a new order and the open order stayed as it was. Now the app first asks Jumbo which basket is active, and products from the week menu, a list or an offer go into the order you are changing; the message after adding names the order. The Jumbo basket in the Basket tab says which order you are changing and lists your open orders (placed, not yet delivered), fetched live, with a **Change** button that loads an order into the basket, just like on jumbo.com. Saving the change, or leaving the order as it was, happens on jumbo.com; MealieShopper never saves a change, reserves a delivery slot or places an order. Weight products (SKUs ending in KGR) showed with quantity 1 in the Jumbo basket because Jumbo gives their quantity as 10.0; they now show their real quantity. For AI assistants there is a read-only tool `list_jumbo_open_orders`. The Jumbo explorer shows which basket is active and whether the open orders load. The GraphQL operations come from jumbo.com's own JavaScript, found by the reporter of #367; MealieShopper could not be tested against a live Jumbo account, so if Jumbo does not know a new field, every query falls back to the one used before this version.*

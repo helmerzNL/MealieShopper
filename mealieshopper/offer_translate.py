@@ -25,6 +25,7 @@ LEXICON: dict[str, str | tuple[str, ...]] = {
     # groente
     "tomato": "tomaat",
     "cherry tomato": ("cherrytomaat", "tomaat"),
+    "peeled tomato": "gepelde tomaten",
     "sun dried tomato": "zongedroogde tomaat",
     "potato": "aardappel",
     "sweet potato": "zoete aardappel",
@@ -41,6 +42,8 @@ LEXICON: dict[str, str | tuple[str, ...]] = {
     "sweet pepper": "paprika",
     "capsicum": "paprika",
     "red pepper": "paprika",
+    "red chili": "rode peper",
+    "red chilli": "rode peper",
     "chili": ("rode peper", "chilipeper"),
     "chilli": ("rode peper", "chilipeper"),
     "chili pepper": ("rode peper", "chilipeper"),
@@ -59,6 +62,7 @@ LEXICON: dict[str, str | tuple[str, ...]] = {
     "mushroom": "champignon",
     "leek": "prei",
     "celery": "selderij",
+    "celery stick": "bleekselderij",
     "bean sprout": "taugé",
     "pea": "erwten",
     "green bean": "sperziebonen",
@@ -107,6 +111,7 @@ LEXICON: dict[str, str | tuple[str, ...]] = {
     "chicken": "kip",
     "chicken breast": ("kipfilet", "kippenborst"),
     "chicken thigh": ("kippendijen", "kipdijfilet", "kippendij"),
+    "chicken thigh fillet": "kipdijfilet",
     "chicken drumstick": ("kippenpoten", "kipdrumsticks"),
     "chicken fillet": "kipfilet",
     "chicken wing": "kippenvleugels",
@@ -452,3 +457,13 @@ def variants(text: str) -> list[str]:
         if line not in results:
             results.append(line)
     return results
+
+
+def search_term(text: str) -> str:
+    """De zoekterm voor een winkel: de voorkeursvertaling, maar alleen als elk Engels woord vertaald is.
+
+    Een half vertaalde naam ("ground komijn") vindt minder dan de Engelse naam zelf, dus die blijft dan staan.
+    """
+    dutch = variants(text)[0]
+    left = set(_WORD.findall(text.lower())) & set(_WORD.findall(dutch.lower()))
+    return text if left else dutch

@@ -124,6 +124,35 @@ class DutchStaysDutchTest(unittest.TestCase):
             self.assertEqual(offer_translate.variants(dutch), [dutch], english)
 
 
+class SearchTermTest(unittest.TestCase):
+    """De Nederlandse namen staan zo op de producten bij jumbo.com (gezien op 24 december 2026)."""
+
+    def test_a_name_from_mealie_becomes_the_name_on_the_shelf(self):
+        """Bewaakt de zoekterm voor de winkel: precies een Nederlandse naam, ook als de lijst er meer kent."""
+        for english, dutch in (
+            ("bell pepper", "paprika"),
+            ("Bay leaf", "laurier"),
+            ("whipping cream", "slagroom"),
+            ("celery stick", "bleekselderij"),
+            ("red chilli", "rode peper"),
+            ("red chili", "rode peper"),
+            ("peeled tomatoes", "gepelde tomaten"),
+            ("chicken thigh fillet", "kipdijfilet"),
+            ("smoked bacon", "gerookte spek"),
+        ):
+            self.assertEqual(offer_translate.search_term(english), dutch, english)
+
+    def test_a_half_translated_name_stays_english(self):
+        """Bewaakt dat er nooit een mengsel als "ground komijn" of "baked bonen" naar de winkel gaat."""
+        for english in ("ground cumin", "baked beans", "Kalamata olives", "chilli powder", "harissa"):
+            self.assertEqual(offer_translate.search_term(english), english)
+
+    def test_a_dutch_name_is_searched_as_it_is(self):
+        """Bewaakt dat er voor een Nederlandse Mealie niets verandert."""
+        for line in [*DutchStaysDutchTest.DUTCH, "Rode ui", "laurierblaadjes", ""]:
+            self.assertEqual(offer_translate.search_term(line), line)
+
+
 class LexiconTest(unittest.TestCase):
     def test_every_entry_is_lowercase_and_has_a_dutch_name(self):
         for english, dutch in offer_translate.LEXICON.items():
