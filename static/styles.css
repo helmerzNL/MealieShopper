@@ -5526,7 +5526,7 @@ body.has-onboarding {
 
 .about-version strong {
   margin-left: 6px;
-  font-family: var(--font-heading);
+  font-family: var(--font-heading, inherit);
   font-size: var(--text-2xl);
   overflow-wrap: anywhere;
 }

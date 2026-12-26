@@ -1,5 +1,5 @@
 """Drank bij het weekmenu (`drinks`): de stijl per gerecht, het product bij AH, de drankbonus, de favorieten, de AI-keuze en de
-notitie in Mealie. Geen test spreekt AH, Mealie of een AI aan: het weekmenu, het zoeken bij AH en de aanbiedingen zijn vervangen.
+keuze per recept. Geen test spreekt AH, Mealie of een AI aan: het weekmenu, het zoeken bij AH en de aanbiedingen zijn vervangen.
 
 Gall & Gall heeft geen API en verbiedt het uitlezen van gall.nl; de module mag gall.nl dus nooit noemen als adres (`test_never_gall_nl`)."""
 
@@ -11,11 +11,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-import httpx
-
 os.environ["PASSKEY_AUTH_ENABLED"] = "false"
 
-from helpers import AppTestCase, routes  # noqa: E402
+from helpers import AppTestCase  # noqa: E402
 
 from mealieshopper import ah, ah_orders, auth, backup, drinks, mealie, offers, watched_products  # noqa: E402
 from mealieshopper.app import create_app  # noqa: E402
@@ -84,6 +82,15 @@ class RulesTest(AppTestCase):
             with self.subTest(title=title, facts=facts):
                 self.assertEqual(drinks.rule_style(title, facts), style)
 
+    def test_pasta_or_pizza_with_fish_gets_no_red_wine(self):
+        for title in ("Pasta met zalm", "Spaghetti met garnalen", "Pizza tonijn", "Linguine with shrimp"):
+            with self.subTest(title=title):
+                self.assertEqual(drinks.rule_style(title), "white_crisp")
+        fish_only = {"diet": "pescotarisch", "proteins": ["vis"]}
+        self.assertEqual(drinks.rule_style("Pasta della casa", fish_only), "white_crisp", "de naam noemt geen vis, de ingrediënten wel")
+        self.assertEqual(drinks.rule_style("Pasta della casa", {"diet": "", "proteins": ["vlees"]}), "red_smooth")
+        self.assertEqual(drinks.rule_style("Spaghetti bolognese"), "red_smooth")
+
     def test_every_wine_and_beer_has_its_alcohol_free_partner_and_a_name(self):
         self.assertEqual(set(drinks.PAIR), set(drinks.WINE))
         self.assertTrue(set(drinks.PAIR.values()) <= set(drinks.ALCOHOL_FREE))
@@ -149,6 +156,32 @@ class ProductsTest(AppTestCase):
         self.assertEqual(drinks.pick(found, drinks.WINE["white_full"], False, set())["productId"], "1")
         self.assertEqual(drinks.pick(found, drinks.ALCOHOL_FREE["af_white"], True, set())["productId"], "2")
 
+    def test_a_zero_after_a_digit_point_or_comma_is_no_alcohol_free(self):
+        alcohol_free = ("Heineken 0.0", "Hoegaarden Rosée 0,0", "Torres Natureo rosé 0.0%", "Bavaria 0% wit", "Alcoholvrije rosé", "Amstel Zero")
+        with_alcohol = ("Amstel Radler 2.0%", "Grolsch 5,0%", "Huiswijn wit 10.0% vol", "Brand pils 5.0%", "Merlot 13,0%", "Tripel 8.0%")
+        for title in alcohol_free:
+            with self.subTest(title=title):
+                self.assertTrue(drinks.is_alcohol_free(title))
+        for title in with_alcohol:
+            with self.subTest(title=title):
+                self.assertFalse(drinks.is_alcohol_free(title))
+                self.assertNotEqual(drinks.drink_kind(title), "alcohol_free")
+        found = self.snap(product(1, "Huiswijn wit 10.0% vol", 2.99), product(2, "Alcoholvrije witte wijn sauvignon blanc 0.0%", 4.99))
+        self.assertEqual(drinks.pick(found, drinks.ALCOHOL_FREE["af_white"], True, set())["productId"], "2")
+        self.assertIsNone(drinks.pick(self.snap(product(1, "Huiswijn wit 10.0% vol", 2.99)), drinks.ALCOHOL_FREE["af_white"], True, set()))
+
+    def test_wine_compares_the_price_per_litre(self):
+        found = self.snap(product(1, "Merlot", 2.49, size="0,2 l"), product(2, "Merlot classic", 5.99, size="0,75 l"))
+        self.assertEqual(drinks.pick(found, drinks.WINE["red_smooth"], False, set())["productId"], "2", "€ 8,- per liter wint van € 12,45")
+        found = self.snap(product(1, "Merlot", 4.99, size="1 l"), product(2, "Merlot classic", 4.49, size="0,75 l"))
+        self.assertEqual(drinks.pick(found, drinks.WINE["red_smooth"], False, set())["productId"], "1")
+        found = self.snap(product(1, "Merlot", 3.0, size=""), product(2, "Merlot classic", 5.99, size="75 cl"))
+        self.assertEqual(drinks.pick(found, drinks.WINE["red_smooth"], False, set())["productId"], "2", "zonder inhoud na de wijnen met literprijs")
+        found = self.snap(product(1, "Merlot", 2.49, size="0,2 l", bonus=True), product(2, "Merlot classic", 5.99, size="0,75 l"))
+        self.assertEqual(drinks.pick(found, drinks.WINE["red_smooth"], False, set())["productId"], "1", "de bonus gaat nog altijd voor")
+        beer = self.snap(product(1, "Heineken 0.0", 1.29, size="330 ml"), product(2, "Heineken 0.0 krat", 14.99, size="24 x 33 cl"))
+        self.assertEqual(drinks.pick(beer, drinks.ALCOHOL_FREE["af_beer"], True, set())["productId"], "1", "bier per stuk: geen krat")
+
     def test_bonus_first_then_the_cheapest(self):
         found = self.snap(product(1, "Merlot", 4.0), product(2, "Merlot reserva", 7.0, bonus=True), product(3, "Merlot classic", 3.5))
         chosen = drinks.pick(found, drinks.WINE["red_smooth"], False, set())
@@ -178,6 +211,14 @@ class ProductsTest(AppTestCase):
             with self.subTest(title=title):
                 self.assertEqual(drinks.drink_kind(title), kind)
         self.assertEqual(drinks.drink_kind("Aperol", "bier_wijn"), "other", "een aperitief uit de categorie bier en wijn")
+
+    def test_vinegar_sauerkraut_and_soap_are_no_drinks(self):
+        for title in ("AH Rode wijnazijn", "Wijnzuurkool", "Dove rose zeep", "Witte wijnazijn", "Red wine vinegar", "Rode wijnsaus"):
+            with self.subTest(title=title):
+                self.assertIsNone(drinks.drink_kind(title))
+        found = self.snap(product(1, "Dove rose zeep", 1.99, size="100 g"), product(2, "Provence rosé", 6.99))
+        self.assertEqual(drinks.pick(found, drinks.WINE["rose_dry"], False, set())["productId"], "2")
+        self.assertEqual(drinks.drink_results(self.snap(product(1, "AH Rode wijnazijn", 1.49, size="500 ml")), True), [])
 
     def test_the_bonus_per_kind_with_favourites_first_and_without_alcohol_only_alcohol_free(self):
         items = [
@@ -234,25 +275,7 @@ class AiTest(AppTestCase):
         self.assertEqual(drinks.ai_read(None, meals), {})
 
 
-class NoteTest(AppTestCase):
-    def meal(self) -> dict[str, Any]:
-        return {
-            "style": "white_crisp",
-            "alcoholFree": "af_white",
-            "reason": "",
-            "products": {
-                "alcoholFree": {"title": "Alcoholvrije sauvignon", "price": 4.99, "bonus": True},
-                "wine": {"title": "Sauvignon blanc", "price": 6.49, "bonus": False},
-            },
-        }
-
-    def test_alcohol_free_first_and_wine_only_when_it_is_on(self):
-        text = drinks.note_text(self.meal(), False, "nl")
-        self.assertIn("Alcoholvrij: alcoholvrije witte wijn – Alcoholvrije sauvignon (€ 4,99, bonus)", text)
-        self.assertNotIn("Sauvignon blanc", text)
-        self.assertIn("Gall & Gall", text)
-        self.assertIn("Or: crisp white wine – Sauvignon blanc (€ 6.49)", drinks.note_text(self.meal(), True, "en"))
-
+class SourceTest(AppTestCase):
     def test_never_gall_nl(self):
         source = (ROOT / "mealieshopper" / "drinks.py").read_text(encoding="utf-8")
         self.assertNotRegex(source, r"https?://[^\s\"']*gall\.nl", "de module benadert gall.nl nooit")
@@ -361,6 +384,18 @@ class DrinksAppTest(AppTestCase):
         await self.client.put("/api/drinks/style", json={"recipe": "zalm-uit-de-oven"})
         self.assertEqual((await self.week())["meals"][0]["source"], "rule", "leeg: terug naar de regel")
 
+    async def test_only_an_alcohol_free_choice_leaves_the_wine_to_the_rule(self):
+        await self.client.put("/api/server-settings", json={"drinksEnabled": True})
+        response = await self.client.put("/api/drinks/style", json={"recipe": "spaghetti-bolognese", "alcoholFree": "sparkling_water"})
+        self.assertEqual(response.get_json(), {"recipe": "spaghetti-bolognese", "style": None, "alcoholFree": "sparkling_water", "source": "user"})
+        await self.client.put("/api/server-settings", json={"drinksAlcohol": True})
+        pasta = (await self.week())["meals"][1]
+        self.assertEqual(pasta["slug"], "spaghetti-bolognese")
+        self.assertEqual(
+            (pasta["style"], pasta["alcoholFree"], pasta["source"]), ("red_smooth", "sparkling_water", "user"), "de wijn van de regel, geen rosé"
+        )
+        self.assertEqual(pasta["products"]["wine"]["productId"], "41")
+
     async def test_the_bonus_and_the_favourites(self):
         await self.client.put("/api/server-settings", json={"drinksEnabled": True})
         bonus = (await self.client.get("/api/drinks/bonus?week=2026-12-21")).get_json()
@@ -416,34 +451,6 @@ class DrinksAppTest(AppTestCase):
         self.assertNotIn("Zalm uit de oven", call.call_args.args[4], "geen recepttitels naar de AI")
         fish = (await self.week())["meals"][0]
         self.assertEqual((fish["style"], fish["alcoholFree"], fish["source"], fish["reason"]), ("white_light", "af_white", "ai", "licht en fris"))
-
-    async def test_the_note_in_mealie_keeps_the_other_notes(self):
-        await self.client.put("/api/server-settings", json={"drinksEnabled": True})
-        patched: list[tuple[str, list[dict[str, str]]]] = []
-        notes = {
-            "zalm-uit-de-oven": [{"title": "Tip", "text": "Niet te gaar"}, {"title": "Drinks", "text": "oud"}],
-            "spaghetti-bolognese": [],
-        }
-
-        def detail(request, slug):
-            return httpx.Response(200, json={"slug": slug, "notes": notes[slug]})
-
-        def patch(request, slug):
-            body = json.loads(request.content)
-            patched.append((slug, body["notes"]))
-            notes[slug] = body["notes"]
-            return httpx.Response(200, json={"slug": slug})
-
-        with routes() as api:
-            api.get(url__regex=rf"^{URL}/api/recipes/(?P<slug>[a-z0-9-]+)$").mock(side_effect=detail)
-            api.patch(url__regex=rf"^{URL}/api/recipes/(?P<slug>[a-z0-9-]+)$").mock(side_effect=patch)
-            result = (await self.client.post("/api/drinks/mealie-notes", json={"start": "2026-12-21", "end": "2026-12-27"})).get_json()
-            self.assertEqual(result, {"recipes": 2, "changed": 2, "failed": 0})
-            fish = dict(patched)["zalm-uit-de-oven"]
-            self.assertEqual([note["title"] for note in fish], ["Tip", "Drank erbij"], "de Engelse notitie wordt vervangen, de tip blijft")
-            self.assertIn("Alcoholvrij: alcoholvrije witte wijn", fish[1]["text"])
-            again = (await self.client.post("/api/drinks/mealie-notes", json={"start": "2026-12-21", "end": "2026-12-27"})).get_json()
-            self.assertEqual(again["changed"], 0, "dezelfde tekst: niets opnieuw")
 
     async def test_the_choices_are_in_the_backup(self):
         self.assertIn("drink_styles", backup.DATA_TABLES)

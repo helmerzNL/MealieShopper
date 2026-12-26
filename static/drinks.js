@@ -5,7 +5,7 @@
 // Laadt na watched.js en gebruikt state, jsonFetch, message, toast, escapeHtml, storeImage, formatPrice, formatDate, getWeekBounds,
 // weekOffsetText, setPlanWeek, badge, mdiIcon, loadingHtml, confirmDialog, watchedToggle en watchedIs.
 
-const drinks = { week: null, bonus: null, favorites: null, results: [], kind: "alcohol_free", loadId: 0, searchId: 0 };
+const drinks = { week: null, bonus: null, favorites: null, results: [], kind: "alcohol_free", loadId: 0, bonusId: 0, favoritesId: 0, searchId: 0 };
 const MDI_HEART = "M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,4.95C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z";
 const MDI_HEART_OUTLINE = "M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,4.95C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z";
 // De stijlen van drinks.WINE en drinks.ALCOHOL_FREE, met hun tekst.
@@ -130,10 +130,11 @@ function renderDrinksWeek() {
   if (data.searchError) message("#drinks-message", t("drinks.search_failed", { error: data.searchError }), "warning");
 }
 
-async function loadDrinksWeek() {
+// `keepMessage`: na Laat de AI kiezen blijft de melding staan die zegt hoeveel maaltijden de AI koos.
+async function loadDrinksWeek({ keepMessage = false } = {}) {
   const loadId = ++drinks.loadId;
   const week = drinksWeek();
-  message("#drinks-message", "");
+  if (!keepMessage) message("#drinks-message", "");
   $("#drinks-week-range").textContent = week.label;
   $("#drinks-week-offset").textContent = weekOffsetText(state.weekOffset || 0);
   $("#drinks-meals").innerHTML = `<li>${loadingHtml(t("drinks.loading"))}</li>`;
@@ -186,13 +187,19 @@ function renderDrinksBonus() {
     : `<p class="muted">${escapeHtml(data.syncedAt ? t("drinks.bonus.none") : t("drinks.bonus.not_synced"))}</p>`;
 }
 
+// Wissel je snel van week, dan komt een ouder antwoord soms later binnen: alleen het antwoord van de laatste aanvraag telt
+// (`bonusId` en `favoritesId`, zoals `loadId` bij de week).
 async function loadDrinksBonus() {
+  const bonusId = ++drinks.bonusId;
   message("#drinks-bonus-message", "");
   $("#drinks-bonus").innerHTML = loadingHtml();
   try {
-    drinks.bonus = await jsonFetch(`/api/drinks/bonus?week=${drinksWeek().start}`);
+    const data = await jsonFetch(`/api/drinks/bonus?week=${drinksWeek().start}`);
+    if (bonusId !== drinks.bonusId) return;
+    drinks.bonus = data;
     renderDrinksBonus();
   } catch (error) {
+    if (bonusId !== drinks.bonusId) return;
     $("#drinks-bonus").innerHTML = "";
     message("#drinks-bonus-message", error.message);
   }
@@ -225,11 +232,15 @@ function renderDrinksFavorites() {
 }
 
 async function loadDrinksFavorites() {
+  const favoritesId = ++drinks.favoritesId;
   message("#drinks-fav-message", "");
   try {
-    drinks.favorites = await jsonFetch(`/api/drinks/favorites?week=${drinksWeek().start}`);
+    const data = await jsonFetch(`/api/drinks/favorites?week=${drinksWeek().start}`);
+    if (favoritesId !== drinks.favoritesId) return;
+    drinks.favorites = data;
     renderDrinksFavorites();
   } catch (error) {
+    if (favoritesId !== drinks.favoritesId) return;
     message("#drinks-fav-message", error.message);
   }
 }
@@ -349,27 +360,7 @@ $("#drinks-ai").addEventListener("click", async (event) => {
       body: JSON.stringify({ start: week.start, end: week.end }),
     });
     message("#drinks-message", t("drinks.ai_done", { chosen: I18N.formatNumber(result.chosen || 0), meals: I18N.formatNumber(result.meals || 0) }), "success");
-    await loadDrinksWeek();
-  } catch (error) {
-    message("#drinks-message", error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
-$("#drinks-notes").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  if (!(await confirmDialog(t("drinks.notes_confirm"), { confirm: t("drinks.notes") }))) return;
-  const week = drinksWeek();
-  button.disabled = true;
-  message("#drinks-message", t("drinks.notes_busy"), "info");
-  try {
-    const result = await jsonFetch("/api/drinks/mealie-notes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ start: week.start, end: week.end }),
-    });
-    const text = t("drinks.notes_done", { changed: I18N.formatNumber(result.changed || 0), recipes: I18N.formatNumber(result.recipes || 0) });
-    message("#drinks-message", result.failed ? `${text} ${t("drinks.notes_failed", { failed: I18N.formatNumber(result.failed) })}` : text, result.failed ? "warning" : "success");
+    await loadDrinksWeek({ keepMessage: true });
   } catch (error) {
     message("#drinks-message", error.message);
   } finally {

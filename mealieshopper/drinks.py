@@ -15,8 +15,6 @@ en de AH-bonus (`offers.load`, categorie `bier_wijn`). Deze module benadert gall
 - **Drankbonus** (`bonus`): bier, wijn, alcoholvrij en overig uit de AH-bonus van de week, met een markering bij je favorieten.
 - **Favorieten** zijn gewone gevolgde producten (`watched_products`) van AH die drank zijn: volgen en loslaten gaat daar, deze module
   zegt alleen welke drank zijn en welke deze week in de bonus zijn (`favorites`).
-- **Notitie in Mealie** (`mealie_notes`): alleen op een knop zet MealieShopper de suggestie als notitie "Drank erbij" bij elk recept
-  van de week; andere notities blijven staan.
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ from typing import Any
 import aiosqlite
 from quart import Quart, jsonify, request
 
-from . import ah, ah_orders, ai_review, auth, compute, mealie, offer_categories, offers, recipe_diet, request_body, watched_products
+from . import ah, ah_orders, ai_review, auth, compute, mealie, offer_categories, offers, prices, recipe_diet, request_body, watched_products
 from .ai_review import AiError
 from .i18n import current_lang, tr
 
@@ -46,7 +44,6 @@ SEARCH_LIMIT = 15  # zoekresultaten per stijl
 SEARCH_TTL = 12 * 3600  # zo lang blijft een zoekresultaat bewaard: prijzen en bonus wisselen per dag
 SEARCH_CACHE_MAX = 64
 MEAL_TYPES = ("dinner",)  # alleen het avondeten krijgt een drank
-NOTE_TITLE = {"nl": "Drank erbij", "en": "Drinks"}
 BONUS_PER_GROUP = 60
 KINDS = ("alcohol_free", "wine", "beer", "other")
 
@@ -92,7 +89,7 @@ PAIR: dict[str, str] = {
     "beer_wheat": "af_wheat",
 }
 DEFAULT_STYLE = "rose_dry"
-# De namen voor de notitie in Mealie (de pagina heeft ze in static/i18n).
+# De namen van de stijlen (de pagina heeft ze in static/i18n).
 LABELS: dict[str, tuple[str, str]] = {
     "white_crisp": ("frisse witte wijn", "crisp white wine"),
     "white_full": ("volle witte wijn", "full-bodied white wine"),
@@ -113,7 +110,8 @@ LABELS: dict[str, tuple[str, str]] = {
     "sparkling_water": ("bruisend water met citroen", "sparkling water with lemon"),
 }
 
-# Regels op de naam van het recept (Nederlands en Engels), de eerste die past wint. Daarna wat er in zit (`PROTEIN_STYLE`).
+# Regels op de naam van het recept (Nederlands en Engels), de eerste die past wint. Daarna wat er in zit (`PROTEIN_STYLE`). Vis staat
+# voor pasta en pizza: "Pasta met zalm" en "Spaghetti met garnalen" krijgen een frisse witte wijn, geen rode.
 RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern), style)
     for pattern, style in (
@@ -123,8 +121,8 @@ RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"teriyaki|kimchi|korma|biryani|rendang",
             "beer_wheat",
         ),
-        (r"pizza|pasta|lasagne|lasagna|bolognese|pomodoro|puttanesca|spaghetti|penne|macaroni|ravioli|gnocchi", "red_smooth"),
         (r"zalm|kabeljauw|\bvis\b|garnal|tonijn|pangasius|koolvis|mossel|scampi|salmon|\bcod\b|\bfish|shrimp|prawn|\btuna|seafood", "white_crisp"),
+        (r"pizza|pasta|lasagne|lasagna|bolognese|pomodoro|puttanesca|spaghetti|penne|macaroni|ravioli|gnocchi", "red_smooth"),
         (r"\bkip|kalkoen|gevogelte|chicken|turkey|\beend|\bduck", "white_full"),
         (r"\brund|biefstuk|stoof|gehakt|\blam\b|lams|varken|vlees|worst|\bbeef|steak|\bpork|\blamb|\bstew|burger|ribs", "red_full"),
         (r"risotto|quiche|salade|salad", "white_light"),
@@ -132,7 +130,13 @@ RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 PROTEIN_STYLE = {"vis": "white_crisp", "gevogelte": "white_full", "vlees": "red_smooth"}
 
-ALCOHOL_FREE_WORD = re.compile(r"0[.,]0\b|alcoholvrij|alkoholfrei|alcohol[- ]?free|non[- ]alcoholic|\b0 ?%|\bzero\b")
+# Een nul telt alleen als er geen cijfer, punt of komma voor staat: "0.0%" en "0%" zijn alcoholvrij, "2.0%", "5,0%" en "10.0%" niet.
+ALCOHOL_FREE_WORD = re.compile(r"(?<![\d.,])0[.,]0\b|alcoholvrij|alkoholfrei|alcohol[- ]?free|non[- ]alcoholic|(?<![\d.,])0 ?%|\bzero\b")
+# Geen drank, ook al staat er wijn of rosé in de naam ("Rode wijnazijn", "Wijnzuurkool", "Dove rose zeep").
+NOT_DRINK = re.compile(
+    r"azijn|vinegar|zuurkool|sauerkraut|\bzeep|zeep\b|\bsoap|shampoo|douche|shower|bodylotion|parfum|deodorant|kaars|candle|"
+    r"\bsaus|saus\b|\bsauce|marinade|jus\b|gelei|\bjam\b"
+)
 NOT_WINE = re.compile(r"\b(tea|thee|bier|beer|radler|pils|hugo|on the rocks|sangria|port|sherry|likeur|siroop|limonade|sap)\b")
 BEER_WORD = re.compile(r"\bbier\b|\w+bier\b|\bbeer\b|\bpils|radler|\bipa\b")
 BEER_STYLE_WORD = re.compile(
@@ -210,7 +214,8 @@ def rule_style(title: Any, facts: dict[str, Any] | None = None) -> str:
     name = fold(title)
     for pattern, style in RULES:
         if pattern.search(name):
-            return style
+            # Rode wijn bij vis, ook als de naam de vis niet noemt ("Pasta della casa" met alleen vis erin): een frisse witte.
+            return PROTEIN_STYLE["vis"] if suspicious(style, facts or {}) else style
     proteins = list((facts or {}).get("proteins") or [])
     for protein in ("vis", "gevogelte", "vlees"):
         if protein in proteins:
@@ -247,6 +252,8 @@ def fits(title: Any, words: Iterable[str], alcohol_free: bool, wine: bool, beer:
     """Of een product bij een stijl past: alcoholvrij als dat gevraagd is (water mag altijd), geen thee of bier als het wijn moet zijn,
     iets dat op bier wijst als het bier moet zijn ("Sparkling wit 0.0%" is geen witbier), en een van de woorden van de stijl in de titel."""
     text = fold(title)
+    if NOT_DRINK.search(text):
+        return False
     if alcohol_free != bool(ALCOHOL_FREE_WORD.search(text)) and "water" not in text:
         return False
     if wine and (NOT_WINE.search(text) or BEER_STYLE_WORD.search(text)):
@@ -268,16 +275,23 @@ def _is_beer_spec(spec: dict[str, Any]) -> bool:
 
 
 def pick(candidates: list[dict[str, Any]], spec: dict[str, Any], alcohol_free: bool, bonus_ids: set[str]) -> dict[str, Any] | None:
-    """Het product bij een stijl uit de zoekresultaten: alleen wat past (`fits`), een product in de bonus eerst, dan het goedkoopste."""
+    """Het product bij een stijl uit de zoekresultaten: alleen wat past (`fits`), een product in de bonus eerst, dan het goedkoopste.
+    Wijn (ook alcoholvrije) vergelijkt de prijs per liter, zodat een flesje van 0,2 l niet wint van een fles van 0,75 l; een wijn
+    zonder leesbare inhoud komt na de wijnen met een literprijs. Bier en water vergelijken de prijs per stuk: per liter won een krat."""
     wine, beer = _is_wine_spec(spec), _is_beer_spec(spec)
     found = [item for item in candidates if fits(item.get("title"), spec["words"], alcohol_free, wine, beer, spec.get("not", ()))]
     if not found:
         return None
 
-    def rank(item: dict[str, Any]) -> tuple[bool, float]:
+    def rank(item: dict[str, Any]) -> tuple[bool, bool, float]:
         bonus = bool(item.get("onOffer")) or str(item.get("productId")) in bonus_ids
         price = item.get("price")
-        return (not bonus, float(price) if isinstance(price, (int, float)) else 999.0)
+        if wine:
+            per_liter = prices.unit_price(price, item.get("unitSize"))
+            if per_liter and per_liter["unit"] == "l":
+                return (not bonus, False, float(per_liter["value"]))
+            return (not bonus, True, float(price) if isinstance(price, (int, float)) else 999.0)
+        return (not bonus, False, float(price) if isinstance(price, (int, float)) else 999.0)
 
     best = min(found, key=rank)
     return {**best, "bonus": bool(best.get("onOffer")) or str(best.get("productId")) in bonus_ids}
@@ -287,6 +301,8 @@ def drink_kind(title: Any, category: Any = None) -> str | None:
     """Het soort drank van een product: `alcohol_free`, `wine`, `beer` of `other` (een aperitief, cider), of None als het geen bier,
     wijn of aperitief is. `category` is de categorie van de aanbieding of de AH-categorie, als die er is."""
     text = fold(title)
+    if NOT_DRINK.search(text):
+        return None
     drink = category == "bier_wijn" or fold(category).startswith("bier, wijn") or offer_categories.categorize(title) == "bier_wijn"
     beer, wine_word, beer_style = bool(BEER_WORD.search(text)), bool(WINE_WORD.search(text)), bool(BEER_STYLE_WORD.search(text))
     if not (drink or beer or wine_word or beer_style):
@@ -424,8 +440,10 @@ def meals_of(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def choose(meal: dict[str, Any], saved: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """De stijl van een maaltijd: een eigen keuze of die van de AI als die er is en klopt, anders de regel."""
     row = saved.get(meal["slug"])
-    if row and valid_choice(row["style"], row["alcohol_free"]):
-        return {"style": row["style"], "alcoholFree": row["alcohol_free"], "source": row["source"], "reason": row.get("reason") or ""}
+    if row and row["alcohol_free"] in ALCOHOL_FREE and (not row["style"] or row["style"] in WINE):
+        # Zonder wijn of bier in de rij (alleen een alcoholvrije keuze) geldt voor de wijn de regel.
+        style = row["style"] or rule_style(meal["title"], meal["facts"])
+        return {"style": style, "alcoholFree": row["alcohol_free"], "source": row["source"], "reason": row.get("reason") or ""}
     style = rule_style(meal["title"], meal["facts"])
     return {"style": style, "alcoholFree": PAIR[style], "source": "rule", "reason": ""}
 
@@ -500,8 +518,9 @@ async def week(start: str, end: str) -> dict[str, Any]:
 
 
 async def set_style(recipe: Any, style: Any = None, alcohol_free: Any = None, user: str | None = None) -> dict[str, Any]:
-    """Je eigen keuze bij een recept. Een wijn of bier neemt zijn alcoholvrije alternatief mee; alleen een alcoholvrije keuze laat de
-    wijn of het bier staan. Allebei leeg: terug naar de regel."""
+    """Je eigen keuze bij een recept. Een wijn of bier neemt zijn alcoholvrije alternatief mee; alleen een alcoholvrije keuze laat een
+    eerder gekozen wijn of bier staan, en zonder die keuze bewaart hij geen wijn (`style` leeg): dan volgt de wijn de regel, ook als je
+    wijn en bier later aanzet. Allebei leeg: terug naar de regel."""
     slug = mealie.valid_slug(recipe)
     if not style and not alcohol_free:
         async with _connect() as conn:
@@ -514,12 +533,12 @@ async def set_style(recipe: Any, style: Any = None, alcohol_free: Any = None, us
             raise ValueError(tr("Onbekende drank", "Unknown drink"))
         wine, free = str(style), str(alcohol_free or PAIR[str(style)])
     else:
-        wine = saved["style"] if saved and saved["style"] in WINE else DEFAULT_STYLE
+        wine = saved["style"] if saved and saved["style"] in WINE else ""
         free = str(alcohol_free)
     if free not in ALCOHOL_FREE:
         raise ValueError(tr("Onbekende drank", "Unknown drink"))
     await _save(slug, wine, free, "user", "", user)
-    return {"recipe": slug, "style": wine, "alcoholFree": free, "source": "user"}
+    return {"recipe": slug, "style": wine or None, "alcoholFree": free, "source": "user"}
 
 
 async def _save(slug: str, style: str, alcohol_free: str, source: str, reason: str, user: str | None) -> None:
@@ -709,61 +728,6 @@ def drink_results(found: list[dict[str, Any]], alcohol: bool) -> list[dict[str, 
     return products
 
 
-# --- notitie in Mealie (alleen op een knop) --------------------------------------------------------------------------
-
-
-def _price(value: Any, lang: str) -> str:
-    if not isinstance(value, (int, float)):
-        return ""
-    text = f"€ {value:.2f}"
-    return text if lang == "en" else text.replace(".", ",")
-
-
-def note_text(meal: dict[str, Any], alcohol: bool, lang: str) -> str:
-    """De tekst van de notitie bij een recept: alcoholvrij eerst, de wijn of het bier alleen als dat aanstaat, en de bron."""
-
-    def product(item: dict[str, Any] | None) -> str:
-        if not item:
-            return ""
-        bonus = (" bonus" if lang == "en" else " bonus") if item.get("bonus") else ""
-        price = _price(item.get("price"), lang)
-        detail = ", ".join(part for part in (price, bonus.strip()) if part)
-        return f" – {item.get('title')}{f' ({detail})' if detail else ''}"
-
-    en = lang == "en"
-    lines = [f"{'Alcohol-free' if en else 'Alcoholvrij'}: {label(meal['alcoholFree'], lang)}{product(meal['products'].get('alcoholFree'))}"]
-    if alcohol:
-        lines.append(f"{'Or' if en else 'Of'}: {label(meal['style'], lang)}{product(meal['products'].get('wine'))}")
-    if meal.get("reason"):
-        lines.append(str(meal["reason"]))
-    lines.append(
-        "Gall & Gall range at Albert Heijn, via MealieShopper." if en else "Assortiment van Gall & Gall bij Albert Heijn, via MealieShopper."
-    )
-    return "\n".join(lines)
-
-
-async def mealie_notes(start: str, end: str) -> dict[str, Any]:
-    """Zet de drank als notitie bij elk recept van de week in Mealie (één notitie per recept, andere notities blijven staan)."""
-    data = await week(start, end)
-    if not data["enabled"]:
-        raise ValueError(tr("Zet eerst Drank bij het weekmenu aan", "Turn on Drinks with the week menu first"))
-    lang = current_lang()
-    title = NOTE_TITLE["en" if lang == "en" else "nl"]
-    aliases = tuple(name for name in NOTE_TITLE.values() if name != title)
-    changed = failed = 0
-    done: set[str] = set()
-    for meal in data["meals"]:
-        if meal["slug"] in done:
-            continue
-        done.add(meal["slug"])
-        try:
-            changed += await mealie.set_recipe_note(meal["slug"], title, note_text(meal, data["alcohol"], lang), aliases)
-        except Exception:  # noqa: BLE001 - een recept dat niet lukt, laat de andere doorgaan
-            log.warning("Drank: notitie bij %s mislukt", meal["slug"], exc_info=True)
-            failed += 1
-    return {"recipes": len(done), "changed": changed, "failed": failed}
-
-
 # --- routes ----------------------------------------------------------------------------------------------------------
 
 
@@ -830,12 +794,3 @@ def register_routes(app: Quart) -> None:
             return await ai_choose(*week_args(body), user=name)
 
         return await action(run, tr("De AI kon niet kiezen", "The AI could not choose"))
-
-    @app.post("/api/drinks/mealie-notes")
-    async def drinks_notes():
-        body = await request_body.json_object()
-
-        async def run() -> dict[str, Any]:
-            return await mealie_notes(*week_args(body))
-
-        return await action(run, tr("Notities in Mealie zetten mislukt", "Saving the notes in Mealie failed"))
