@@ -29,6 +29,9 @@ COURSES = tuple(course for course in offer_courses.COURSES if course != offer_co
 DIETS = ("vegetarisch", "veganistisch")
 PROTEINS = ("vlees", "vis", "gevogelte")
 MAX_MINUTES = 24 * 60
+# Versie van de regels voor `classify` en `ingredient_lines`; ophogen om bestaande `derived`-rijen in recipe_nutrition.py na een
+# update één keer opnieuw te laten berekenen.
+RULES_VERSION = 2
 
 # De tags die MealieShopper in Mealie zet; een bestaande tag met dezelfde naam (hoofdletters maken niet uit) wordt hergebruikt.
 TAG_NAMES = {"vegetarisch": "Vegetarisch", "veganistisch": "Veganistisch", "vlees": "Vlees", "vis": "Vis", "gevogelte": "Gevogelte"}

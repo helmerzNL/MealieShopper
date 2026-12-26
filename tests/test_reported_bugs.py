@@ -43,6 +43,7 @@ import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeeld
 import test_picnic  # idem: de opzet van de Picnic-login
 import test_price_archive
 import test_price_import  # idem
+import test_recipe_nutrition  # idem: de opzet van de receptencache
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
 from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
@@ -3041,7 +3042,7 @@ class JumboOpenOrderBasketTest(test_jumbo.TempDataDirTest):
         self.assertEqual((item["quantity"], item["price"]), (10, 9.9), "niet 1: Jumbo geeft het aantal als 10.0")
 
 
-class ChoppedVsMincedMeatDietTest(unittest.TestCase):
+class ChoppedVsMincedMeatDietTest(test_recipe_nutrition.NutritionCase):
     """Melding #374 (26 december 2026): "gehakt" en "gehakte" als snijwijze (grof gehakt, gehakte peterselie, notitie "gehakt" bij
     knoflook of paksoi) matchten op `\\bgehakt` in `_MEAT`, waardoor vegetarische recepten als `vlees` werden ingedeeld."""
 
@@ -3128,3 +3129,111 @@ class ChoppedVsMincedMeatDietTest(unittest.TestCase):
             recipe_diet.classify(recipe_diet.ingredient_lines(veg_mince)),
             {"diet": "vegetarisch", "proteins": []},
         )
+
+    async def test_2026_12_26_cached_recipes_recompute_derived_once_after_update(self) -> None:
+        import time
+
+        from helpers import routes
+
+        from mealieshopper import mealie, recipe_nutrition
+
+        dahl = test_recipe_nutrition.recipe(
+            1,
+            "Linzen dahl",
+            450,
+            recipeIngredient=[
+                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt"},
+                {"food": {"name": "koriander"}, "note": "grof gehakt", "display": "10 g verse koriander, grof gehakt"},
+            ],
+            tags=[{"id": "id-Vlees", "name": "Vlees", "slug": "vlees"}],
+        )
+        bolognese = test_recipe_nutrition.recipe(
+            2,
+            "Bolognese",
+            620,
+            recipeIngredient=[{"food": {"name": "gehaktmix"}, "note": "", "display": "400 g gehaktmix"}],
+            tags=[{"id": "id-Vlees", "name": "Vlees", "slug": "vlees"}],
+        )
+        self.add(dahl, bolognese)
+
+        # Cache zoals die er vóór 4.34.2 uitziet: zonder kolom `derived_version`, met de oude `derived` ("vlees") en een verse
+        # `synced_at`, terwijl `updatedAt` in Mealie niet veranderde.
+        await auth.ensure_db()
+        async with auth.connect() as conn:
+            await conn.executescript(recipe_nutrition.SCHEMA)
+            for table, column, kind in recipe_nutrition.COLUMN_MIGRATIONS:
+                if column != "derived_version":
+                    await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            now = time.time()
+            for item in (dahl, bolognese):
+                await conn.execute(
+                    """
+                    INSERT INTO mealie_recipe_nutrition (recipe_id, slug, name, updated_at, kcal, card, fetched_at, nutrition,
+                      tags, categories, minutes, created_at, rating, derived, auto_tags)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["id"],
+                        item["slug"],
+                        item["name"],
+                        item["updatedAt"],
+                        450,
+                        json.dumps(mealie.recipe_card(item)),
+                        now,
+                        json.dumps({"calories": 450}),
+                        json.dumps([{"slug": "vlees", "name": "Vlees"}]),
+                        json.dumps([]),
+                        None,
+                        "",
+                        None,
+                        json.dumps({"diet": "", "proteins": ["vlees"]}),
+                        json.dumps({"added": ["Vlees"], "declined": []}),
+                    ),
+                )
+            await conn.execute(
+                "INSERT INTO mealie_recipe_nutrition_meta (id, base, synced_at) VALUES (1, ?, ?)",
+                (mealie.normalize_url(test_recipe_nutrition.URL), now),
+            )
+            await conn.commit()
+
+        patches: list[tuple[str, list[str]]] = []
+
+        def mock_tags(api: Any) -> None:
+            def create_tag(request: httpx.Request) -> httpx.Response:
+                name = json.loads(request.content)["name"]
+                return httpx.Response(201, json={"id": f"id-{name}", "name": name, "slug": name.lower()})
+
+            def patch(request: httpx.Request, slug: str) -> httpx.Response:
+                tags = json.loads(request.content)["tags"]
+                patches.append((slug, [tag["name"] for tag in tags]))
+                self.recipes[slug] = {**self.recipes[slug], "tags": tags}
+                return httpx.Response(200, json=self.recipes[slug])
+
+            api.get(f"{test_recipe_nutrition.URL}/api/organizers/tags").mock(return_value=httpx.Response(200, json={"items": []}))
+            api.get(url__regex=rf"^{test_recipe_nutrition.URL}/api/organizers/tags/slug/").mock(return_value=httpx.Response(404))
+            api.post(f"{test_recipe_nutrition.URL}/api/organizers/tags").mock(side_effect=create_tag)
+            api.patch(url__regex=rf"^{test_recipe_nutrition.URL}/api/recipes/(?P<slug>[a-z0-9-]+)$").mock(side_effect=patch)
+
+        with routes() as api:
+            self.mock_mealie(api)
+            mock_tags(api)
+            found = await recipe_nutrition.search("", {}, wanted=recipe_nutrition.Filters(diet="veganistisch"))
+            if recipe_nutrition.tags_running():
+                await recipe_nutrition.tags_running()
+            self.assertEqual([r["name"] for r in found["recipes"]], ["Linzen dahl"], "derived is direct opnieuw berekend")
+            self.assertEqual(recipe_nutrition.refresh_progress(), {"done": 2, "total": 2}, "beide oude rijen één keer opgehaald")
+            self.assertEqual(
+                patches,
+                [("recept-1", ["Veganistisch", "Vegetarisch"])],
+                "Vlees is weg bij het veganistische recept en blijft staan bij de gehaktmix",
+            )
+
+            # De volgende ronde haalt geen ongewijzigd recept opnieuw op.
+            self.details.clear()
+            patches.clear()
+            await self.refresh()
+            if recipe_nutrition.tags_running():
+                await recipe_nutrition.tags_running()
+            self.assertEqual(self.details, [], "na de eenmalige herberekening geen extra verzoeken")
+            self.assertEqual(recipe_nutrition.refresh_progress(), {"done": 0, "total": 0})
+            self.assertEqual(patches, [])
