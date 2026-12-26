@@ -2,6 +2,16 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.34.1
+
+*English summary: Mealie v3.30 and newer store recipe durations from the duration picker in structured second fields (`totalTimeSeconds`, `prepTimeSeconds`, `performTimeSeconds`) while leaving the legacy text fields (`totalTime`, `prepTime`, `performTime`) empty. MealieShopper now reads those second fields first on recipe cards, in the week menu modal, in the cooking-time filter, and in MCP tools, falling back to the text fields when no second fields are set.*
+
+### Opgelost in 4.34.1
+
+Issue: [#373](https://github.com/helmerzNL/MealieShopper/issues/373).
+
+- **Bereidingstijd uit Mealie v3.30+ (`totalTimeSeconds`).** Mealie vult bij gebruik van de tijdkiezer de secondevelden `totalTimeSeconds`, `prepTimeSeconds` en `performTimeSeconds` in en laat de tekstvelden `totalTime`, `prepTime` en `performTime` leeg. `mealie.recipe_minutes()` en `mealie.get_meal_plan_with_recipes()` rekenen nu eerst die secondevelden om naar minuten en vallen terug op de bestaande tekstvelden als er geen seconden zijn ingevuld.
+
 ## v4.34.0
 
 *English summary: MealieShopper can now add to an open Jumbo order. Jumbo has a second basket for an order you are changing (the "Aanpassen" button on jumbo.com). MealieShopper always sent products to the regular basket, so while you were changing an order they ended up in a new order and the open order stayed as it was. Now the app first asks Jumbo which basket is active, and products from the week menu, a list or an offer go into the order you are changing; the message after adding names the order. The Jumbo basket in the Basket tab says which order you are changing and lists your open orders (placed, not yet delivered), fetched live, with a **Change** button that loads an order into the basket, just like on jumbo.com. Saving the change, or leaving the order as it was, happens on jumbo.com; MealieShopper never saves a change, reserves a delivery slot or places an order. Weight products (SKUs ending in KGR) showed with quantity 1 in the Jumbo basket because Jumbo gives their quantity as 10.0; they now show their real quantity. For AI assistants there is a read-only tool `list_jumbo_open_orders`. The Jumbo explorer shows which basket is active and whether the open orders load. The GraphQL operations come from jumbo.com's own JavaScript, found by the reporter of #367; MealieShopper could not be tested against a live Jumbo account, so if Jumbo does not know a new field, every query falls back to the one used before this version.*
