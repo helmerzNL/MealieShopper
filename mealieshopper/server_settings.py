@@ -125,7 +125,7 @@ async def settings_payload() -> dict[str, Any]:
         "mcpTools": await tools_payload(),
         "weekStart": await mealie.week_start_setting(),  # "" = zoals in Mealie, "0".."6" = vaste dag (0 = zondag)
         "dietTags": await recipe_nutrition.diet_tags_enabled(),  # tags uit de ingrediënten in Mealie zetten (4.22.0)
-        **await drinks.settings(),  # drank bij het weekmenu en of daar wijn en bier bij mogen (4.35.0), standaard uit
+        **await drinks.settings(),  # drank bij het weekmenu en of daar wijn en bier bij mogen (4.36.0), standaard uit
         "loginOn": await auth.auth_required() and await auth.credentials_exist(),
     }
 

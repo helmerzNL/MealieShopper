@@ -2,11 +2,11 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
-## v4.35.0
+## v4.36.0
 
 *English summary: New, off by default: drinks with the week menu (issue #369). Gall & Gall has no API and its terms do not allow gall.nl to be read automatically, but Albert Heijn sells beer, wine and alcohol-free drinks from the Gall & Gall range, so everything goes through AH, anonymously and without an AH account; MealieShopper never contacts gall.nl. When the administrator turns on **Drinks with the week menu** (Settings, Link, Mealie), the new **Drinks** sub-tab under Offers shows an alcohol-free drink with every dinner of the week menu, picked from a fixed list by the recipe name and what is in it (fish, meat, poultry, vegetarian), with a product at AH: on offer first, then the cheapest. **Also suggest wine and beer** (also off by default) adds a matching wine or beer. You can pick another drink per recipe, let the AI choose from the same fixed list (administrator, API key, only on a button, no recipe titles are sent), and save the suggestion as a note "Drinks" on each recipe in Mealie (only on a button; other notes stay). The tab also shows the drinks on offer at AH this week (alcohol-free, wine, beer, other) and your favourite drinks: these are followed products, marked when they are on offer. A new table `drink_styles` is part of the backup.*
 
-### Nieuw in 4.35.0
+### Nieuw in 4.36.0
 
 - **Drank bij het weekmenu (standaard uit, issue #369).** Gall & Gall heeft geen API en zijn voorwaarden staan het automatisch uitlezen van gall.nl niet toe. Albert Heijn verkoopt bier, wijn en alcoholvrij uit het assortiment van Gall & Gall, dus alles loopt via AH: anoniem zoeken en de AH-bonus (categorie bier en wijn), zonder AH-account. MealieShopper benadert gall.nl nooit, bestelt niets en zet niets in je mandje.
 - **De schakelaars** staan bij **Instellingen, Koppelen, Mealie** (alleen de beheerder): **Drank bij het weekmenu** en **Ook wijn en bier voorstellen**, allebei standaard uit. Uit: geen tabblad en geen verzoek aan AH. Ze gaan mee in de back-up (instellingen).
@@ -18,11 +18,21 @@ Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar
 - **De server blokkeert niet**: het rekenwerk (de regels over de ingrediënten van de week, de drankbonus per soort, de favorieten, de productkeuze en de zoekresultaten) staat in pure functies die via `compute.run` in een thread lopen.
 - API: `GET /api/drinks/week`, `/api/drinks/bonus`, `/api/drinks/favorites`, `/api/drinks/search`, `PUT /api/drinks/style`, `POST /api/drinks/mealie-notes` en (alleen de beheerder) `POST /api/drinks/ai`.
 
-### Tests in 4.35.0
+### Tests in 4.36.0
 
 - `tests/test_drinks.py` (nieuw): de stijl per gerecht (naam, dan wat erin zit), de productfilters (geen Sparkling Tea of rosébier als alcoholvrije rosé, geen witbier als alcoholvrije witte wijn), bonus eerst en dan het goedkoopste, het soort drank, de drankbonus per soort met favorieten eerst en zonder alcohol alleen alcoholvrij, de AI (alleen bekende stijlen en nummers, geen rode wijn bij vis, geen recepttitels), de notitie in Mealie (andere notities blijven, dezelfde tekst niet opnieuw), standaard uit en het verborgen tabblad, de eigen keuze, de favorieten en de back-up. Een test controleert dat de module geen adres op gall.nl bevat.
 - `tests/test_i18n.py`: `static/drinks.js` hoort bij de gecontroleerde scripts.
 - `tests/test_backup.py`: de gekozen drank bij een recept en de schakelaar komen terug met een herstel (`drink_styles`, onderdeel *Gekozen drank bij de recepten*).
+
+## v4.34.1
+
+*English summary: Mealie v3.30 and newer store recipe durations from the duration picker in structured second fields (`totalTimeSeconds`, `prepTimeSeconds`, `performTimeSeconds`) while leaving the legacy text fields (`totalTime`, `prepTime`, `performTime`) empty. MealieShopper now reads those second fields first on recipe cards, in the week menu modal, in the cooking-time filter, and in MCP tools, falling back to the text fields when no second fields are set.*
+
+### Opgelost in 4.34.1
+
+Issue: [#373](https://github.com/helmerzNL/MealieShopper/issues/373).
+
+- **Bereidingstijd uit Mealie v3.30+ (`totalTimeSeconds`).** Mealie vult bij gebruik van de tijdkiezer de secondevelden `totalTimeSeconds`, `prepTimeSeconds` en `performTimeSeconds` in en laat de tekstvelden `totalTime`, `prepTime` en `performTime` leeg. `mealie.recipe_minutes()` en `mealie.get_meal_plan_with_recipes()` rekenen nu eerst die secondevelden om naar minuten en vallen terug op de bestaande tekstvelden als er geen seconden zijn ingevuld.
 
 ## v4.34.0
 

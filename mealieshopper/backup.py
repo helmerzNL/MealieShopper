@@ -296,7 +296,7 @@ PARTS: dict[str, tuple[str, ...]] = {
     "productLinks": ("product_links", "shared_link_rejections", "loose_names"),
     "profiles": ("user_profiles",),
     "cartMemory": ("cart_choices", "pantry_items"),
-    "drinks": ("drink_styles",),  # de drank bij de recepten van het weekmenu (4.35.0)
+    "drinks": ("drink_styles",),  # de drank bij de recepten van het weekmenu (4.36.0)
     # De keuzes zonder geheim (PLAIN_SETTINGS) en de stand van de automatische synchronisatie van de aanbiedingen.
     "settings": ("offers_schedule",),
 }
