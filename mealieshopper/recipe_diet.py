@@ -82,7 +82,7 @@ _POULTRY = re.compile(
     r"|drumstick|\bkipfilet|\bkipdij|\bkippendij|shoarma ?kip"
 )
 _MEAT = re.compile(
-    r"\bvlees(?!tomaat|tomaten|vervang)|(?<!, )(?<!,)(?<!\()(?<!grof )(?<!fijn )(?<!kort )\bgehakt\b|gehaktbal"
+    r"\bvlees(?!tomaat|tomaten|vervang)|(?<!, )(?<!,)(?<!\()(?<!grof )(?<!fijn )(?<!kort )\bgehakt(?!e\b|kruiden)"
     r"|\brund|\brunder|\bbiefstuk|\bentrecote|\bossenhaas|\bossenstaart|\bosso buco|\bsukade|\briblap"
     r"|\bstoofvlees|draadjesvlees|\brosbief|\bcarpaccio|\btartaar|filet americain|\bvarken|\bkarbonade|\bspeklap|\bprocureur"
     r"|\bhamlap|\bschouderkarbonade|\bspareribs?|\bspek\b|\bspekjes|\bspekreep|\bontbijtspek|\bbacon|\bpancetta|\bguanciale"

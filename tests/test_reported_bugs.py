@@ -3072,5 +3072,13 @@ class ChoppedVsMincedMeatDietTest(unittest.TestCase):
     def test_2026_12_26_actual_minced_meat_still_counts_as_meat(self) -> None:
         from mealieshopper import recipe_diet
 
-        for line in ("300 g gehakt", "500 g rundergehakt", "half-om-half gehakt", "250 g mager gehakt", "gehaktballetjes"):
+        for line in (
+            "300 g gehakt",
+            "500 g rundergehakt",
+            "half-om-half gehakt",
+            "250 g mager gehakt",
+            "gehaktballetjes",
+            "400 g gehaktmix",
+            "2 gehaktschnitzels",
+        ):
             self.assertEqual(recipe_diet.classify([line]), {"diet": "", "proteins": ["vlees"]}, line)
