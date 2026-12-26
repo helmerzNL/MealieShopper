@@ -3042,6 +3042,23 @@ class JumboOpenOrderBasketTest(test_jumbo.TempDataDirTest):
         self.assertEqual((item["quantity"], item["price"]), (10, 9.9), "niet 1: Jumbo geeft het aantal als 10.0")
 
 
+class MealieStructuredTimeSecondsTest(unittest.TestCase):
+    """Melding #373 (26 december 2026): Mealie v3.30+ bewaart tijden uit de tijdkiezer in `totalTimeSeconds`, `prepTimeSeconds` en
+    `performTimeSeconds` en laat `totalTime` leeg (`None`). `recipe_minutes` en `get_meal_plan_with_recipes` lazen alleen de
+    oude tekstvelden."""
+
+    def test_2026_12_26_structured_seconds_give_minutes_when_text_fields_are_null(self) -> None:
+        from mealieshopper import mealie
+
+        self.assertEqual(mealie.recipe_minutes({"totalTime": None, "totalTimeSeconds": 1800}), 30)
+        self.assertEqual(
+            mealie.recipe_minutes({"totalTime": None, "prepTimeSeconds": 600, "performTimeSeconds": 1500}),
+            35,
+        )
+        self.assertEqual(mealie.recipe_minutes({"totalTime": "45 min", "totalTimeSeconds": None}), 45)
+        self.assertIsNone(mealie.recipe_minutes({"totalTime": None, "totalTimeSeconds": 0}))
+
+
 class ChoppedVsMincedMeatDietTest(test_recipe_nutrition.NutritionCase):
     """Melding #374 (26 december 2026): "gehakt" en "gehakte" als snijwijze (grof gehakt, gehakte peterselie, notitie "gehakt" bij
     knoflook of paksoi) matchten op `\\bgehakt` in `_MEAT`, waardoor vegetarische recepten als `vlees` werden ingedeeld."""
