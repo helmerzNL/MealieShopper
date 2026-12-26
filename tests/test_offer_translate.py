@@ -138,7 +138,7 @@ class SearchTermTest(unittest.TestCase):
             ("red chili", "rode peper"),
             ("peeled tomatoes", "gepelde tomaten"),
             ("chicken thigh fillet", "kipdijfilet"),
-            ("smoked bacon", "gerookte spek"),
+            ("beef stock cube", "rundvlees bouillonblokje"),
         ):
             self.assertEqual(offer_translate.search_term(english), dutch, english)
 
@@ -146,6 +146,21 @@ class SearchTermTest(unittest.TestCase):
         """Bewaakt dat er nooit een mengsel als "ground komijn" of "baked bonen" naar de winkel gaat."""
         for english in ("ground cumin", "baked beans", "Kalamata olives", "chilli powder", "harissa"):
             self.assertEqual(offer_translate.search_term(english), english)
+
+    def test_a_name_that_is_also_normal_in_dutch_stays(self):
+        """Bewaakt de eis uit de review van #372: "bacon", "lime" en "noodles" zijn ook gewoon Nederlands en veranderen niet."""
+        for name in ("bacon", "lime", "noodles", "steak", "baguette", "mayo", "Bacon"):
+            self.assertEqual(offer_translate.search_term(name), name)
+
+    def test_such_a_name_stays_within_a_longer_name(self):
+        """Bewaakt dat alleen het woord zelf blijft: de rest wordt vertaald, en een langere naam met een eigen vertaling houdt die."""
+        for english, dutch in (("smoked bacon", "gerookte bacon"), ("lime juice", "limoensap"), ("egg noodles", "eiernoedels")):
+            self.assertEqual(offer_translate.search_term(english), dutch, english)
+
+    def test_the_recipe_suggestions_keep_those_translations(self):
+        """Bewaakt de andere helft van die eis: bij de receptvoorstellen tellen "spek", "limoen" en "noedels" nog mee."""
+        for english, dutch in (("bacon", "spek"), ("lime", "limoen"), ("noodles", "noedels")):
+            self.assertIn(dutch, offer_translate.variants(english), english)
 
     def test_a_dutch_name_is_searched_as_it_is(self):
         """Bewaakt dat er voor een Nederlandse Mealie niets verandert."""

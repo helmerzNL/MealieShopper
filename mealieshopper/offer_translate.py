@@ -17,6 +17,10 @@ import itertools
 import re
 from typing import Iterable
 
+# Ook in het Nederlands gewone namen: die blijven in de zoekopdracht naar de winkel zoals ze zijn (`search_term`). De receptvoorstellen
+# vertalen ze wel, want die proberen alle namen. Een langere naam met een eigen vertaling ("lime juice") valt hier niet onder.
+SAME_IN_STORE = frozenset({"bacon", "lime", "noodle", "noodles", "steak", "steaks", "baguette", "baguettes", "mayo"})
+
 MAX_VARIANTS = 6  # genoeg voor een paar synoniemen, niet zoveel dat het vergelijken traag wordt
 MAX_PHRASE = 4  # het langste frase in de lijst, in woorden
 
@@ -406,11 +410,11 @@ def _as_tuple(value: str | tuple[str, ...]) -> tuple[str, ...]:
     return (value,) if isinstance(value, str) else value
 
 
-def variants(text: str) -> list[str]:
+def variants(text: str, keep: frozenset[str] = frozenset()) -> list[str]:
     """De ingrediëntregel in het Nederlands, met een variant per verschillende naam. Zonder Engelse woorden: alleen de regel zelf.
 
     "800 gr chicken thighs" wordt ["800 gr kippendijen", "800 gr kipdijfilet", "800 gr kippendij"]. Aantallen, eenheden en
-    wat tussen haakjes staat blijven staan; die worden bij het vergelijken al apart behandeld.
+    wat tussen haakjes staat blijven staan; die worden bij het vergelijken al apart behandeld. Een los woord uit `keep` blijft ook staan.
     """
     text = str(text or "")
     # Wat tussen haakjes staat ("(or pork/bacon)") wordt bij het vergelijken genegeerd, dus ook niet vertaald.
@@ -429,6 +433,8 @@ def variants(text: str) -> list[str]:
             # Een frase bestaat uit woorden die alleen door spaties gescheiden zijn ("bell pepper", niet "bell, pepper").
             if any(text[chunk[i][1] : chunk[i + 1][0]].strip(" -") for i in range(length - 1)):
                 continue
+            if length == 1 and chunk[0][2] in keep:
+                break
             found = _lookup([word for _, _, word in chunk])
             if found is not None:
                 hit = (chunk[0][0], chunk[-1][1], _as_tuple(found), length)
@@ -462,8 +468,9 @@ def variants(text: str) -> list[str]:
 def search_term(text: str) -> str:
     """De zoekterm voor een winkel: de voorkeursvertaling, maar alleen als elk Engels woord vertaald is.
 
-    Een half vertaalde naam ("ground komijn") vindt minder dan de Engelse naam zelf, dus die blijft dan staan.
+    Een half vertaalde naam ("ground komijn") vindt minder dan de Engelse naam zelf, dus die blijft dan staan. Een woord uit
+    `SAME_IN_STORE` is al Nederlands: "bacon" blijft "bacon" en "smoked bacon" wordt "gerookte bacon".
     """
-    dutch = variants(text)[0]
-    left = set(_WORD.findall(text.lower())) & set(_WORD.findall(dutch.lower()))
+    dutch = variants(text, keep=SAME_IN_STORE)[0]
+    left = set(_WORD.findall(text.lower())) & set(_WORD.findall(dutch.lower())) - SAME_IN_STORE
     return text if left else dutch

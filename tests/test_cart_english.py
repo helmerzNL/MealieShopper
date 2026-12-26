@@ -46,6 +46,12 @@ class EnglishNamesTest(MemoryCase):
         row, asked = await self.preview({}, compare=True, items=[{"query": "paksoi"}])
         self.assertEqual((asked, row["candidates"]), (["paksoi"], []))
 
+    async def test_a_name_that_is_also_normal_in_dutch_goes_to_the_store_unchanged(self):
+        """Bewaakt de eis uit de review van #372: de winkel krijgt "bacon" en niet "spek", met één zoekopdracht."""
+        for name in ("bacon", "lime", "noodles"):
+            _, asked = await self.preview({}, compare=True, items=[{"query": name}])
+            self.assertEqual(asked, [name])
+
     async def test_what_you_type_yourself_is_not_translated(self):
         """Bewaakt het zoekveld in de controlelijst: dat zoekt letterlijk wat je typt."""
         _, asked = await self.preview({}, items=[{"query": "bell pepper"}])
