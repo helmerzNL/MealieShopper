@@ -54,6 +54,7 @@ from . import (
     mcp_http,
     mealie,
     mealie_images,
+    offer_translate,
     offers,
     offers_schedule,
     oidc,
@@ -1494,6 +1495,8 @@ def create_app() -> Quart:
 
         async def resolve(item: dict[str, Any]) -> dict[str, Any]:
             query = str(item.get("query") or "")
+            # Het weekmenu zoekt een Engelse naam uit Mealie in het Nederlands. Wat je zelf typt (zonder `compare`) blijft zoals het is.
+            term = offer_translate.search_term(query) if compare else query
             result = {
                 "query": query,
                 "display": item.get("display") or query,
@@ -1514,24 +1517,27 @@ def create_app() -> Quart:
 
             async def search_organic() -> list[dict[str, Any]]:
                 try:
-                    return candidates_of(await search(f"{prices.ORGANIC_QUERY} {query}", prices.COMPARE_LIMIT))
+                    return candidates_of(await search(f"{prices.ORGANIC_QUERY} {term}", prices.COMPARE_LIMIT))
                 except Exception:  # noqa: BLE001 - lukt de extra zoekopdracht niet, dan blijft het gewone product staan
                     return []
 
             try:
-                products = await search(query, prices.COMPARE_LIMIT if compare else prices.CHECK_LIST_SIZE)
+                products = await search(term, prices.COMPARE_LIMIT if compare else prices.CHECK_LIST_SIZE)
+                if not products and term != query:
+                    term = query  # de vertaling vindt niets: dan de naam zoals hij in Mealie staat
+                    products = await search(term, prices.COMPARE_LIMIT)
             except Exception as exc:  # noqa: BLE001 - een mislukte zoekopdracht geldt alleen voor deze regel
                 result["error"] = str(exc)
                 return result
             candidates = candidates_of(products)
             regular = candidates[0] if candidates else None  # het gewone voorstel bepaalt de soort, ook met Liever biologisch (#223)
             if organic and candidates:
-                candidates, found = await prices.organic_first(candidates, search_organic, query)
+                candidates, found = await prices.organic_first(candidates, search_organic, term)
                 result["organic"] = True
                 result["organicMissing"] = not found
             choice = choices.get(cart_memory.key(query))
             kept = await remembered_candidate(choice, candidates, candidates_of) if choice else None
-            listed = prices.check_list_candidates(candidates, compare, query, regular)
+            listed = prices.check_list_candidates(candidates, compare, term, regular)
             if kept:
                 # Je eigen keuze vooraan, ook voor Liever biologisch; het gewone voorstel en de vergelijking blijven eronder staan.
                 kept = {**kept, "remembered": True, "unitPrice": prices.unit_price(prices.per_item_price(kept), kept.get("unitSize"))}

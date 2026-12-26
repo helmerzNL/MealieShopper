@@ -2,6 +2,24 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.0
+
+*English summary: The check list now searches the store in Dutch when an ingredient in Mealie has an English name. The stores are Dutch, so "bell pepper" and "bay leaf" found nothing at Jumbo and "whipping cream" gave clotted cream. MealieShopper already had a fixed list with English and Dutch ingredient names for the recipe suggestions; the check list now uses it too, for every store. Only a name that is translated completely is searched in Dutch, and if the store finds nothing, the English name is searched after all. The name in Mealie, on the shopping list and in the check list does not change, earlier choices stay, and what you type in a search field is searched literally. Dutch names are searched as before, and so are names that are normal in Dutch too, such as "bacon", "lime" and "noodles".*
+
+### Nieuw in 4.35.0
+
+Issue: [#371](https://github.com/helmerzNL/MealieShopper/issues/371). Pull request: [#372](https://github.com/helmerzNL/MealieShopper/pull/372).
+
+- **De controlelijst zoekt een Engelse naam uit Mealie in het Nederlands.** De winkels zijn Nederlands: "bell pepper" en "bay leaf" gaven bij Jumbo niets, en "whipping cream" gaf clotted cream. De vaste woordenlijst van de receptvoorstellen geldt nu ook voor de zoekopdracht van de controlelijst, bij elke winkel, ook met *Liever biologisch*. Er gaat niets naar een vertaaldienst.
+- Alleen een naam die helemaal vertaald is, wordt in het Nederlands gezocht: "ground cumin" blijft Engels en wordt geen "ground komijn". Vindt de winkel niets op de Nederlandse naam, dan zoekt MealieShopper alsnog op de Engelse.
+- De naam in Mealie, op de boodschappenlijst en in de controlelijst blijft zoals hij is, en wat je eerder koos, blijft bij die naam onthouden. Wat je zelf in een zoekveld typt, wordt letterlijk gezocht. Een Nederlandse naam wordt gezocht zoals voorheen, en ook een naam die in het Nederlands net zo gewoon is: "bacon", "lime", "noodles", "steak", "baguette" en "mayo". De receptvoorstellen vertalen die wel.
+- De woordenlijst kent nu ook "celery stick", "chicken thigh fillet", "peeled tomato" en "red chilli"; dat geldt ook voor de receptvoorstellen.
+
+### Tests in 4.35.0
+
+- `tests/test_cart_english.py` (nieuw): de winkel krijgt de Nederlandse naam en de regel houdt de Engelse, de terugval op de Engelse naam, een Nederlandse naam zonder resultaat wordt één keer gezocht, een getypte zoekterm blijft letterlijk, "bacon", "lime" en "noodles" gaan onveranderd naar de winkel, *Liever biologisch*, en een eerdere keuze onder de Engelse naam.
+- `tests/test_offer_translate.py`: de zoekterm voor de winkel, namen die half vertaald zouden zijn, namen die ook in het Nederlands gewoon zijn (en bij de receptvoorstellen wel vertaald worden), en Nederlandse namen die niet veranderen.
+
 ## v4.34.1
 
 *English summary: Mealie v3.30 and newer store recipe durations from the duration picker in structured second fields (`totalTimeSeconds`, `prepTimeSeconds`, `performTimeSeconds`) while leaving the legacy text fields (`totalTime`, `prepTime`, `performTime`) empty. MealieShopper now reads those second fields first on recipe cards, in the week menu modal, in the cooking-time filter, and in MCP tools, falling back to the text fields when no second fields are set.*

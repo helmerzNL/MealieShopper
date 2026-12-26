@@ -124,6 +124,50 @@ class DutchStaysDutchTest(unittest.TestCase):
             self.assertEqual(offer_translate.variants(dutch), [dutch], english)
 
 
+class SearchTermTest(unittest.TestCase):
+    """De Nederlandse namen staan zo op de producten bij jumbo.com (gezien op 24 december 2026)."""
+
+    def test_a_name_from_mealie_becomes_the_name_on_the_shelf(self):
+        """Bewaakt de zoekterm voor de winkel: precies een Nederlandse naam, ook als de lijst er meer kent."""
+        for english, dutch in (
+            ("bell pepper", "paprika"),
+            ("Bay leaf", "laurier"),
+            ("whipping cream", "slagroom"),
+            ("celery stick", "bleekselderij"),
+            ("red chilli", "rode peper"),
+            ("red chili", "rode peper"),
+            ("peeled tomatoes", "gepelde tomaten"),
+            ("chicken thigh fillet", "kipdijfilet"),
+            ("beef stock cube", "rundvlees bouillonblokje"),
+        ):
+            self.assertEqual(offer_translate.search_term(english), dutch, english)
+
+    def test_a_half_translated_name_stays_english(self):
+        """Bewaakt dat er nooit een mengsel als "ground komijn" of "baked bonen" naar de winkel gaat."""
+        for english in ("ground cumin", "baked beans", "Kalamata olives", "chilli powder", "harissa"):
+            self.assertEqual(offer_translate.search_term(english), english)
+
+    def test_a_name_that_is_also_normal_in_dutch_stays(self):
+        """Bewaakt de eis uit de review van #372: "bacon", "lime" en "noodles" zijn ook gewoon Nederlands en veranderen niet."""
+        for name in ("bacon", "lime", "noodles", "steak", "baguette", "mayo", "Bacon"):
+            self.assertEqual(offer_translate.search_term(name), name)
+
+    def test_such_a_name_stays_within_a_longer_name(self):
+        """Bewaakt dat alleen het woord zelf blijft: de rest wordt vertaald, en een langere naam met een eigen vertaling houdt die."""
+        for english, dutch in (("smoked bacon", "gerookte bacon"), ("lime juice", "limoensap"), ("egg noodles", "eiernoedels")):
+            self.assertEqual(offer_translate.search_term(english), dutch, english)
+
+    def test_the_recipe_suggestions_keep_those_translations(self):
+        """Bewaakt de andere helft van die eis: bij de receptvoorstellen tellen "spek", "limoen" en "noedels" nog mee."""
+        for english, dutch in (("bacon", "spek"), ("lime", "limoen"), ("noodles", "noedels")):
+            self.assertIn(dutch, offer_translate.variants(english), english)
+
+    def test_a_dutch_name_is_searched_as_it_is(self):
+        """Bewaakt dat er voor een Nederlandse Mealie niets verandert."""
+        for line in [*DutchStaysDutchTest.DUTCH, "Rode ui", "laurierblaadjes", ""]:
+            self.assertEqual(offer_translate.search_term(line), line)
+
+
 class LexiconTest(unittest.TestCase):
     def test_every_entry_is_lowercase_and_has_a_dutch_name(self):
         for english, dutch in offer_translate.LEXICON.items():
