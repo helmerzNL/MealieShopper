@@ -2,6 +2,21 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.34.2
+
+*English summary: In Dutch recipes, `gehakt` and `gehakte` often mean chopped herbs, garlic, nuts or vegetables rather than minced meat. `recipe_diet` no longer classifies `gehakte`, chopping phrases such as `grof gehakt`, `fijn gehakt`, `, gehakt` or `(gehakt)`, `gehaktkruiden`, or a `gehakt` chopping note on a parsed Mealie food as meat (`Vlees`), while keeping minced meat (`300 g gehakt`, `rundergehakt`, `half-om-half gehakt`, `gehaktmix`, `gehaktschnitzel`, `gehaktballetjes`) and the full `display`/`originalText` of linked ingredients intact. Existing cached recipes recompute `derived` once after upgrading so previously added `Vlees` tags are cleaned up automatically.*
+
+### Opgelost in 4.34.2
+
+Issue: [#374](https://github.com/helmerzNL/MealieShopper/issues/374).
+
+- **Snijwijze "gehakt" en "gehakte" bij het dieetfilter.** In Nederlandse recepten staat `gehakt` of `gehakte` vaak als snijwijze bij kruiden, knoflook, noten of groente (`10 g verse koriander, grof gehakt`, `2 el gehakte peterselie`, of een losse notitie `gehakt` bij een Mealie-ingrediënt). `recipe_diet` onderscheidt die snijwijzen en `gehaktkruiden` nu van vleesgehakt, terwijl echt gehakt (ook `gehaktmix`, `gehaktschnitzel` en `half-om-half` met notitie `gehakt`) en de rest van `display` en `originalText` bij gekoppelde ingrediënten (zoals `1 runderbouillonblokje`) gewoon blijven meetellen.
+- **Eenmalige herberekening na de update.** Bestaande recepten in de cache krijgen via `derived_version` eenmalig een nieuwe `derived`-berekening bij de eerstvolgende ronde of zoekopdracht, zonder dat ze in Mealie hoeven te wijzigen. Een eerder door MealieShopper gezette tag `Vlees` die niet meer klopt, wordt daarbij automatisch weggehaald.
+
+### Tests in 4.34.2
+
+- `tests/test_reported_bugs.py`: snijwijzen met `gehakt(e)` en `gehaktkruiden` blijven veganistisch, echt gehakt (waaronder `gehaktmix`, `gehaktschnitzel` en `half-om-half` met notitie `gehakt`) blijft `vlees`, `display` en `originalText` van gekoppelde ingrediënten blijven meetellen (`1 runderbouillonblokje`), en bestaande cache-rijen van vóór deze versie herberekenen `derived` één keer en ruimen de tag `Vlees` op.
+
 ## v4.34.0
 
 *English summary: MealieShopper can now add to an open Jumbo order. Jumbo has a second basket for an order you are changing (the "Aanpassen" button on jumbo.com). MealieShopper always sent products to the regular basket, so while you were changing an order they ended up in a new order and the open order stayed as it was. Now the app first asks Jumbo which basket is active, and products from the week menu, a list or an offer go into the order you are changing; the message after adding names the order. The Jumbo basket in the Basket tab says which order you are changing and lists your open orders (placed, not yet delivered), fetched live, with a **Change** button that loads an order into the basket, just like on jumbo.com. Saving the change, or leaving the order as it was, happens on jumbo.com; MealieShopper never saves a change, reserves a delivery slot or places an order. Weight products (SKUs ending in KGR) showed with quantity 1 in the Jumbo basket because Jumbo gives their quantity as 10.0; they now show their real quantity. For AI assistants there is a read-only tool `list_jumbo_open_orders`. The Jumbo explorer shows which basket is active and whether the open orders load. The GraphQL operations come from jumbo.com's own JavaScript, found by the reporter of #367; MealieShopper could not be tested against a live Jumbo account, so if Jumbo does not know a new field, every query falls back to the one used before this version.*

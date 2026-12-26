@@ -29,6 +29,9 @@ COURSES = tuple(course for course in offer_courses.COURSES if course != offer_co
 DIETS = ("vegetarisch", "veganistisch")
 PROTEINS = ("vlees", "vis", "gevogelte")
 MAX_MINUTES = 24 * 60
+# Versie van de regels voor `classify` en `ingredient_lines`; ophogen om bestaande `derived`-rijen in recipe_nutrition.py na een
+# update één keer opnieuw te laten berekenen.
+RULES_VERSION = 2
 
 # De tags die MealieShopper in Mealie zet; een bestaande tag met dezelfde naam (hoofdletters maken niet uit) wordt hergebruikt.
 TAG_NAMES = {"vegetarisch": "Vegetarisch", "veganistisch": "Veganistisch", "vlees": "Vlees", "vis": "Vis", "gevogelte": "Gevogelte"}
@@ -82,7 +85,8 @@ _POULTRY = re.compile(
     r"|drumstick|\bkipfilet|\bkipdij|\bkippendij|shoarma ?kip"
 )
 _MEAT = re.compile(
-    r"\bvlees(?!tomaat|tomaten|vervang)|\bgehakt|gehaktbal|\brund|\brunder|\bbiefstuk|\bentrecote|\bossenhaas|\bossenstaart|\bosso buco|\bsukade|\briblap"
+    r"\bvlees(?!tomaat|tomaten|vervang)|(?<!, )(?<!,)(?<!\()(?<!grof )(?<!fijn )(?<!kort )\bgehakt(?!e\b|kruiden)"
+    r"|\brund|\brunder|\bbiefstuk|\bentrecote|\bossenhaas|\bossenstaart|\bosso buco|\bsukade|\briblap"
     r"|\bstoofvlees|draadjesvlees|\brosbief|\bcarpaccio|\btartaar|filet americain|\bvarken|\bkarbonade|\bspeklap|\bprocureur"
     r"|\bhamlap|\bschouderkarbonade|\bspareribs?|\bspek\b|\bspekjes|\bspekreep|\bontbijtspek|\bbacon|\bpancetta|\bguanciale"
     r"|\blardo|\bham\b|\bhammetje|\bbeenham|\bachterham|\brauwe ham|\bprosciutto|\bserrano|\bjamon|\bparmaham|\bcoppa\b|\bchorizo"
@@ -121,19 +125,49 @@ _PLANT_DAIRY = re.compile(
 )
 
 
+_PREP_GEHAKT = re.compile(r"(?<!\bmet )(?<!\bvan )\b(?:(?:grof|fijn|kort)\s+)?gehakte?\b", re.IGNORECASE)
+_MINCE_QUALIFIER = re.compile(
+    r"^(?:(?:extra|vers|verse|biologisch|biologische|bio|rauw|rauwe|rul|gebraden|gebakken|gekruid|gekruide|gemengd|gemengde|mager|magere"
+    r"|half[- ]om[- ]half|half/half|h\.?o\.?h\.?)\s*)+$"
+)
+
+
+def _is_mince_food(food_name: str) -> bool:
+    """Of `food_name` met de notitie "gehakt" vleesgehakt bedoelt (zoals "half-om-half" of "mager"), geen gesneden ingrediënt."""
+    folded = _fold(food_name).strip()
+    return bool(_MINCE_QUALIFIER.match(folded) or _MEAT.search(folded))
+
+
+def _strip_last_prep(text: str) -> str:
+    """Haal alleen de laatste snijwijze "gehakt(e)" uit `text`, zodat de rest van `display` of `originalText` mee blijft tellen."""
+    found = list(_PREP_GEHAKT.finditer(text))
+    if not found:
+        return text
+    last = found[-1]
+    return f"{text[: last.start()]} {text[last.end() :]}"
+
+
 def ingredient_lines(recipe: dict[str, Any]) -> list[str]:
     """De regels van de ingrediënten van een Mealie-recept als tekst: de weergave, de oorspronkelijke tekst, het ingrediënt en de notitie."""
     lines: list[str] = []
     for item in recipe.get("recipeIngredient") or [] if isinstance(recipe, dict) else []:
         if isinstance(item, str):
-            parts: list[Any] = [item]
+            parts: list[str] = [item]
         elif isinstance(item, dict):
             food = item.get("food") if isinstance(item.get("food"), dict) else {}
-            parts = [item.get("display"), item.get("originalText"), food.get("name"), item.get("note")]
+            food_name = " ".join(str(food.get("name") or "").split())
+            display = " ".join(str(item.get("display") or "").split())
+            original = " ".join(str(item.get("originalText") or "").split())
+            note = " ".join(str(item.get("note") or "").split())
+            if food_name and _PREP_GEHAKT.search(note) and not _is_mince_food(food_name):
+                note = _PREP_GEHAKT.sub(" ", note)
+                display = _strip_last_prep(display)
+                original = _strip_last_prep(original)
+            parts = [display, original, food_name, note]
         else:
             continue
-        text = " ".join(str(part) for part in parts if part)
-        if text.strip():
+        text = " ".join(part.strip() for part in parts if part and part.strip())
+        if text:
             lines.append(text)
     return lines
 
