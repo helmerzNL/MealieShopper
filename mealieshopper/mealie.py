@@ -884,7 +884,7 @@ async def get_meal_plan_with_recipes(start_date: str, end_date: str) -> list[dic
         enriched["nutritionTotal"] = nutrition.items(total) if total else None
         enriched["imageUrl"] = _image_path(detail) or _image_path(recipe)
         # Voor het recept in een venster (een tik op de maaltijd): de bereidingstijd en de link naar het recept in Mealie.
-        enriched["recipeMinutes"] = _minutes(detail.get("totalTime")) if detail else None
+        enriched["recipeMinutes"] = recipe_minutes(detail) if detail else None
         enriched["recipeUrl"] = await recipe_page_url(recipe["slug"]) if recipe.get("slug") else None
         result.append(enriched)
     return result
@@ -1186,12 +1186,22 @@ def _minutes(value: Any) -> int | None:
     return (int(text) or None) if text.isdigit() else None
 
 
+def _seconds_to_minutes(value: Any) -> int | None:
+    """Minuten uit een gestructureerd secondeveld van Mealie v3.30+ (`totalTimeSeconds`); None bij 0 of geen getal."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        return None
+    return max(1, round(value / 60))
+
+
 def recipe_minutes(recipe: dict[str, Any]) -> int | None:
     """De bereidingstijd in minuten: de totale tijd, of anders de voorbereiding plus de kook- of oventijd (issue #322)."""
-    total = _minutes(recipe.get("totalTime"))
+    total = _seconds_to_minutes(recipe.get("totalTimeSeconds")) or _minutes(recipe.get("totalTime"))
     if total:
         return total
-    parts = [_minutes(recipe.get("prepTime")), _minutes(recipe.get("cookTime")) or _minutes(recipe.get("performTime"))]
+    parts = [
+        _seconds_to_minutes(recipe.get("prepTimeSeconds")) or _minutes(recipe.get("prepTime")),
+        _seconds_to_minutes(recipe.get("performTimeSeconds")) or _minutes(recipe.get("cookTime")) or _minutes(recipe.get("performTime")),
+    ]
     return sum(part for part in parts if part) or None
 
 
