@@ -82,7 +82,8 @@ _POULTRY = re.compile(
     r"|drumstick|\bkipfilet|\bkipdij|\bkippendij|shoarma ?kip"
 )
 _MEAT = re.compile(
-    r"\bvlees(?!tomaat|tomaten|vervang)|\bgehakt|gehaktbal|\brund|\brunder|\bbiefstuk|\bentrecote|\bossenhaas|\bossenstaart|\bosso buco|\bsukade|\briblap"
+    r"\bvlees(?!tomaat|tomaten|vervang)|(?<!, )(?<!,)(?<!\()(?<!grof )(?<!fijn )(?<!kort )\bgehakt\b|gehaktbal"
+    r"|\brund|\brunder|\bbiefstuk|\bentrecote|\bossenhaas|\bossenstaart|\bosso buco|\bsukade|\briblap"
     r"|\bstoofvlees|draadjesvlees|\brosbief|\bcarpaccio|\btartaar|filet americain|\bvarken|\bkarbonade|\bspeklap|\bprocureur"
     r"|\bhamlap|\bschouderkarbonade|\bspareribs?|\bspek\b|\bspekjes|\bspekreep|\bontbijtspek|\bbacon|\bpancetta|\bguanciale"
     r"|\blardo|\bham\b|\bhammetje|\bbeenham|\bachterham|\brauwe ham|\bprosciutto|\bserrano|\bjamon|\bparmaham|\bcoppa\b|\bchorizo"
@@ -121,6 +122,9 @@ _PLANT_DAIRY = re.compile(
 )
 
 
+_PREP_GEHAKT = re.compile(r"\b(?:grof\s+|fijn\s+|kort\s+)?gehakte?\b", re.IGNORECASE)
+
+
 def ingredient_lines(recipe: dict[str, Any]) -> list[str]:
     """De regels van de ingrediënten van een Mealie-recept als tekst: de weergave, de oorspronkelijke tekst, het ingrediënt en de notitie."""
     lines: list[str] = []
@@ -129,7 +133,11 @@ def ingredient_lines(recipe: dict[str, Any]) -> list[str]:
             parts: list[Any] = [item]
         elif isinstance(item, dict):
             food = item.get("food") if isinstance(item.get("food"), dict) else {}
-            parts = [item.get("display"), item.get("originalText"), food.get("name"), item.get("note")]
+            food_name = str(food.get("name") or "").strip()
+            if food_name:
+                parts = [food_name, _PREP_GEHAKT.sub(" ", str(item.get("note") or ""))]
+            else:
+                parts = [item.get("display"), item.get("originalText"), item.get("note")]
         else:
             continue
         text = " ".join(str(part) for part in parts if part)

@@ -3039,3 +3039,38 @@ class JumboOpenOrderBasketTest(test_jumbo.TempDataDirTest):
         basket: dict[str, Any] = {"lines": [{"sku": "123KGR", "quantity": 10.0, "details": {"title": "Gehakt", "price": {"price": 99}}}]}
         item: dict[str, Any] = jumbo.basket_summary(basket)["items"][0]
         self.assertEqual((item["quantity"], item["price"]), (10, 9.9), "niet 1: Jumbo geeft het aantal als 10.0")
+
+
+class ChoppedVsMincedMeatDietTest(unittest.TestCase):
+    """Melding #374 (26 december 2026): "gehakt" en "gehakte" als snijwijze (grof gehakt, gehakte peterselie, notitie "gehakt" bij
+    knoflook of paksoi) matchten op `\\bgehakt` in `_MEAT`, waardoor vegetarische recepten als `vlees` werden ingedeeld."""
+
+    def test_2026_12_26_chopped_herbs_and_vegetables_stay_vegan(self) -> None:
+        from mealieshopper import recipe_diet
+
+        chopped_lines = [
+            "10 g verse koriander, grof gehakt",
+            "2 el gehakte peterselie",
+            "handje grof gehakte walnoten",
+            "2 tl knoflook, gehakt",
+            "1 ui (gehakt)",
+            "1 el gehaktkruiden",
+        ]
+        self.assertEqual(recipe_diet.classify(chopped_lines), {"diet": "veganistisch", "proteins": []})
+
+        mealie_recipe = {
+            "recipeIngredient": [
+                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt"},
+                {"food": {"name": "paksoi"}, "note": "optioneel, gehakt", "display": "100 g paksoi optioneel, gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(mealie_recipe)),
+            {"diet": "veganistisch", "proteins": []},
+        )
+
+    def test_2026_12_26_actual_minced_meat_still_counts_as_meat(self) -> None:
+        from mealieshopper import recipe_diet
+
+        for line in ("300 g gehakt", "500 g rundergehakt", "half-om-half gehakt", "250 g mager gehakt", "gehaktballetjes"):
+            self.assertEqual(recipe_diet.classify([line]), {"diet": "", "proteins": ["vlees"]}, line)
