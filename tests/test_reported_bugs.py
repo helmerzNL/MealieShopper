@@ -3060,7 +3060,7 @@ class ChoppedVsMincedMeatDietTest(unittest.TestCase):
 
         mealie_recipe = {
             "recipeIngredient": [
-                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt"},
+                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt", "originalText": "2 tl knoflook gehakt"},
                 {"food": {"name": "paksoi"}, "note": "optioneel, gehakt", "display": "100 g paksoi optioneel, gehakt"},
             ]
         }
@@ -3069,7 +3069,7 @@ class ChoppedVsMincedMeatDietTest(unittest.TestCase):
             {"diet": "veganistisch", "proteins": []},
         )
 
-    def test_2026_12_26_actual_minced_meat_still_counts_as_meat(self) -> None:
+    def test_2026_12_26_actual_minced_meat_and_linked_display_texts_keep_their_diet(self) -> None:
         from mealieshopper import recipe_diet
 
         for line in (
@@ -3082,3 +3082,49 @@ class ChoppedVsMincedMeatDietTest(unittest.TestCase):
             "2 gehaktschnitzels",
         ):
             self.assertEqual(recipe_diet.classify([line]), {"diet": "", "proteins": ["vlees"]}, line)
+
+        half_om_half = {
+            "recipeIngredient": [
+                {"food": {"name": "half-om-half"}, "note": "gehakt", "display": "300 g half-om-half gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(half_om_half)),
+            {"diet": "", "proteins": ["vlees"]},
+            "ingrediënt half-om-half met notitie gehakt blijft vlees",
+        )
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines({"recipeIngredient": [{"food": {"name": "half-om-half"}, "note": "gehakt"}]})),
+            {"diet": "", "proteins": ["vlees"]},
+        )
+
+        beef_stock = {
+            "recipeIngredient": [
+                {"food": {"name": "bouillonblokje"}, "note": "", "display": "1 runderbouillonblokje", "originalText": "1 runderbouillonblokje"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(beef_stock)),
+            {"diet": "", "proteins": []},
+            "display en originalText blijven meetellen bij een gekoppeld ingrediënt",
+        )
+
+        with_mince_note = {
+            "recipeIngredient": [
+                {"food": {"name": "pastasaus"}, "note": "met gehakt", "display": "1 pot pastasaus met gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(with_mince_note)),
+            {"diet": "", "proteins": ["vlees"]},
+        )
+
+        veg_mince = {
+            "recipeIngredient": [
+                {"food": {"name": "gehakt"}, "note": "", "display": "300 g vegetarisch gehakt", "originalText": "300 g vegetarisch gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(veg_mince)),
+            {"diet": "vegetarisch", "proteins": []},
+        )

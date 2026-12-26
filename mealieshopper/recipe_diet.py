@@ -122,7 +122,26 @@ _PLANT_DAIRY = re.compile(
 )
 
 
-_PREP_GEHAKT = re.compile(r"\b(?:grof\s+|fijn\s+|kort\s+)?gehakte?\b", re.IGNORECASE)
+_PREP_GEHAKT = re.compile(r"(?<!\bmet )(?<!\bvan )\b(?:(?:grof|fijn|kort)\s+)?gehakte?\b", re.IGNORECASE)
+_MINCE_QUALIFIER = re.compile(
+    r"^(?:(?:extra|vers|verse|biologisch|biologische|bio|rauw|rauwe|rul|gebraden|gebakken|gekruid|gekruide|gemengd|gemengde|mager|magere"
+    r"|half[- ]om[- ]half|half/half|h\.?o\.?h\.?)\s*)+$"
+)
+
+
+def _is_mince_food(food_name: str) -> bool:
+    """Of `food_name` met de notitie "gehakt" vleesgehakt bedoelt (zoals "half-om-half" of "mager"), geen gesneden ingrediënt."""
+    folded = _fold(food_name).strip()
+    return bool(_MINCE_QUALIFIER.match(folded) or _MEAT.search(folded))
+
+
+def _strip_last_prep(text: str) -> str:
+    """Haal alleen de laatste snijwijze "gehakt(e)" uit `text`, zodat de rest van `display` of `originalText` mee blijft tellen."""
+    found = list(_PREP_GEHAKT.finditer(text))
+    if not found:
+        return text
+    last = found[-1]
+    return f"{text[: last.start()]} {text[last.end() :]}"
 
 
 def ingredient_lines(recipe: dict[str, Any]) -> list[str]:
@@ -130,18 +149,22 @@ def ingredient_lines(recipe: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     for item in recipe.get("recipeIngredient") or [] if isinstance(recipe, dict) else []:
         if isinstance(item, str):
-            parts: list[Any] = [item]
+            parts: list[str] = [item]
         elif isinstance(item, dict):
             food = item.get("food") if isinstance(item.get("food"), dict) else {}
-            food_name = str(food.get("name") or "").strip()
-            if food_name:
-                parts = [food_name, _PREP_GEHAKT.sub(" ", str(item.get("note") or ""))]
-            else:
-                parts = [item.get("display"), item.get("originalText"), item.get("note")]
+            food_name = " ".join(str(food.get("name") or "").split())
+            display = " ".join(str(item.get("display") or "").split())
+            original = " ".join(str(item.get("originalText") or "").split())
+            note = " ".join(str(item.get("note") or "").split())
+            if food_name and _PREP_GEHAKT.search(note) and not _is_mince_food(food_name):
+                note = _PREP_GEHAKT.sub(" ", note)
+                display = _strip_last_prep(display)
+                original = _strip_last_prep(original)
+            parts = [display, original, food_name, note]
         else:
             continue
-        text = " ".join(str(part) for part in parts if part)
-        if text.strip():
+        text = " ".join(part.strip() for part in parts if part and part.strip())
+        if text:
             lines.append(text)
     return lines
 
