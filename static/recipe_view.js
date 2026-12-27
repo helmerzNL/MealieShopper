@@ -424,24 +424,28 @@ function cookStepsHtml(recipe, progress, level) {
           <span class="cook-step__now" data-i18n="cook.now">${escapeHtml(t("cook.now"))}</span>
           ${step.title ? cookHeading(level, "cook-step__title", escapeHtml(step.title)) : ""}
           <p class="cook-step__text">${escapeHtml(step.text)}</p>
-          <p class="cook-step__uses" data-cook-uses="${index}"${cookUses(step).length ? "" : " hidden"}>${cookUsesHtml(recipe, step)}</p>
+          <ul class="cook-step__uses" role="list" data-cook-uses="${index}" aria-label="${escapeHtml(cookUsesLabel(step))}"${cookUses(step).length ? "" : " hidden"}>${cookUsesHtml(recipe, step)}</ul>
         </div>
       </li>`;
   });
   return `<ol class="cook-steps" role="list">${items.join("")}</ol>`;
 }
 
-// De ingrediënten bij een stap in de lijst met stappen, kort: "400 g spaghetti · 1 bosje basilicum".
+// De naam van de lijst met ingrediënten bij een stap, voor een schermlezer.
+function cookUsesLabel(step) {
+  return t(step.auto ? "cook.uses_found" : "cook.uses");
+}
+
+// De ingrediënten bij een stap in de lijst met stappen: onder elkaar, een regel per ingrediënt (issue #379).
 function cookUsesHtml(recipe, step) {
-  if (!cookUses(step).length) return "";
-  const items = cookUses(step).map((index) => {
-    const item = recipe.ingredients[index];
-    if (!item) return "";
-    const text = item.amount ? `<b>${escapeHtml(item.amount)}</b>${escapeHtml(item.text.slice(item.amount.length))}` : escapeHtml(item.text);
-    return `<span class="cook-step__use">${text}</span>`;
-  });
-  const label = t(step.auto ? "cook.uses_found" : "cook.uses");
-  return `<span class="visually-hidden">${escapeHtml(label)}: </span>${items.filter(Boolean).join('<span aria-hidden="true"> · </span>')}`;
+  return cookUses(step)
+    .map((index) => recipe.ingredients[index])
+    .filter(Boolean)
+    .map((item) => {
+      const text = item.amount ? `<b>${escapeHtml(item.amount)}</b>${escapeHtml(item.text.slice(item.amount.length))}` : escapeHtml(item.text);
+      return `<li class="cook-step__use">${text}</li>`;
+    })
+    .join("");
 }
 
 // De ingrediënten bij de stap in de kookmodus: met vinkjes, gelijk met de lijst van alle ingrediënten (data-cook-tick).
@@ -531,6 +535,7 @@ function cookApply(root, recipe, progress) {
   root.querySelectorAll("[data-cook-uses]").forEach((element) => {
     const step = recipe.steps[Number(element.dataset.cookUses)];
     element.innerHTML = step ? cookUsesHtml(recipe, step) : "";
+    if (step) element.setAttribute("aria-label", cookUsesLabel(step));
     element.hidden = !cookUses(step).length;
   });
   root.querySelectorAll("[data-cook-reset]").forEach((button) => {
