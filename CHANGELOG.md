@@ -2,6 +2,20 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.34.3
+
+*English summary: On installations that sync store orders (such as AH or Picnic) without ever having imported email order confirmations, the `imported_purchases` table does not exist yet. `shared_price_dirty._accounts_moved()` queried `imported_purchases` without checking if the table exists, causing `shared_price_dirty.refresh()` to fail with `no such table: imported_purchases` and leaving pending rows stuck in `shared_price_dirty`. It now checks `prices._tables(conn)` first and returns `False` when the table is absent.*
+
+### Opgelost in 4.34.3
+
+Issue: [#377](https://github.com/helmerzNL/MealieShopper/issues/377).
+
+- **Leesmodel voor prijsgeschiedenis zonder `imported_purchases`.** Op installaties met gekoppelde bestellingen (zoals AH of Picnic) waarop nooit e-mailbevestigingen zijn geïmporteerd, bestaat de tabel `imported_purchases` niet. `shared_price_dirty._accounts_moved()` controleert nu eerst via `prices._tables(conn)` of die tabel bestaat, zodat `shared_price_dirty.refresh()` niet meer faalt met `no such table: imported_purchases` en de rijen in `shared_price_dirty` weer gewoon leeglopen.
+
+### Tests in 4.34.3
+
+- `tests/test_reported_bugs.py`: een herhaalde synchronisatie van een AH-bestelling zonder tabel `imported_purchases` verwerkt de `accounts`-rij in `shared_price_dirty` zonder fouten en laat het leesmodel weer `ready` achter. De test faalt op 4.34.2.
+
 ## v4.34.2
 
 *English summary: In Dutch recipes, `gehakt` and `gehakte` often mean chopped herbs, garlic, nuts or vegetables rather than minced meat. `recipe_diet` no longer classifies `gehakte`, chopping phrases such as `grof gehakt`, `fijn gehakt`, `, gehakt` or `(gehakt)`, `gehaktkruiden`, or a `gehakt` chopping note on a parsed Mealie food as meat (`Vlees`), while keeping minced meat (`300 g gehakt`, `rundergehakt`, `half-om-half gehakt`, `gehaktmix`, `gehaktschnitzel`, `gehaktballetjes`) and the full `display`/`originalText` of linked ingredients intact. Existing cached recipes recompute `derived` once after upgrading so previously added `Vlees` tags are cleaned up automatically.*

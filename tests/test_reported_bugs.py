@@ -3254,3 +3254,31 @@ class ChoppedVsMincedMeatDietTest(test_recipe_nutrition.NutritionCase):
             self.assertEqual(self.details, [], "na de eenmalige herberekening geen extra verzoeken")
             self.assertEqual(recipe_nutrition.refresh_progress(), {"done": 0, "total": 0})
             self.assertEqual(patches, [])
+
+
+class SharedPriceDirtyMissingImportsTest(PricesCase):
+    """Melding #377 (27 december 2026): op een installatie zonder geïmporteerde e-mailbevestigingen ontbreekt de tabel
+    `imported_purchases`. Zodra een gesynchroniseerde bestelling een `accounts`-rij in `shared_price_dirty` zet, faalt
+    `shared_price_dirty.refresh()` met `no such table: imported_purchases` en loopt `shared_price_dirty` niet meer leeg."""
+
+    async def test_2026_12_27_refresh_drains_accounts_dirty_rows_without_imported_purchases_table(self) -> None:
+        from mealieshopper import shared_price_dirty, shared_price_overlay
+
+        item = {"productId": 123, "title": "AH Halfvolle melk", "brand": "AH", "unitSize": "1 l", "price": 1.39, "quantity": 1}
+        await self.ah_order(1001, "delivered", "2026-12-20", item)
+        with mock.patch.object(prices, "_now", return_value="2026-12-27T08:00:00+00:00"):
+            await shared_price_overlay.prepare("ah")
+        async with prices._connect() as conn:
+            self.assertNotIn("imported_purchases", await prices._tables(conn))
+
+        # Een volgende synchronisatie van dezelfde bestelling zet via de trigger een `accounts`-rij in `shared_price_dirty`.
+        await self.ah_order(1001, "delivered", "2026-12-20", item)
+        async with prices._connect() as conn:
+            kinds = {row[0] for row in await conn.execute_fetchall("SELECT kind FROM shared_price_dirty WHERE store='ah'")}
+            self.assertIn(shared_price_dirty.ACCOUNTS, kinds)
+            with mock.patch.object(shared_price_dirty.log, "warning") as warning:
+                clean = await shared_price_dirty.refresh(conn, None, "ah", "2026-12-27")
+            self.assertTrue(clean, "refresh mag niet falen als imported_purchases niet bestaat")
+            self.assertEqual(warning.call_count, 0)
+            self.assertEqual(await conn.execute_fetchall("SELECT * FROM shared_price_dirty WHERE store='ah'"), [])
+            self.assertTrue(await shared_price_dirty.ready(conn, "ah", "", "2026-12-27"))
