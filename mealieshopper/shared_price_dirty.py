@@ -537,8 +537,10 @@ async def _accounts_moved(conn: aiosqlite.Connection, store: str) -> bool:
     """Whether the account orders that replace an import (`price_import.account_orders`) are another set than the linking
     used. A sync saves an order again and deletes and inserts its lines: that changes nothing here as long as the same orders
     keep lines. Without imports of the store they change nothing at all."""
-    from . import price_import
+    from . import price_import, prices
 
+    if "imported_purchases" not in await prices._tables(conn):
+        return False
     if not await conn.execute_fetchall("SELECT 1 FROM imported_purchases WHERE store=? LIMIT 1", (store,)):
         return False
     numbers, days = await price_import.account_orders(conn, store)
