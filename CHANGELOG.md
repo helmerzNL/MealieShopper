@@ -20,6 +20,21 @@ Issue: [#371](https://github.com/helmerzNL/MealieShopper/issues/371). Pull reque
 - `tests/test_cart_english.py` (nieuw): de winkel krijgt de Nederlandse naam en de regel houdt de Engelse, de terugval op de Engelse naam, een Nederlandse naam zonder resultaat wordt één keer gezocht, een getypte zoekterm blijft letterlijk, "bacon", "lime" en "noodles" gaan onveranderd naar de winkel, *Liever biologisch*, en een eerdere keuze onder de Engelse naam.
 - `tests/test_offer_translate.py`: de zoekterm voor de winkel, namen die half vertaald zouden zijn, namen die ook in het Nederlands gewoon zijn (en bij de receptvoorstellen wel vertaald worden), en Nederlandse namen die niet veranderen.
 
+## v4.34.4
+
+*English summary: Two fixes for reading a recipe. The ingredients under a step are now a list with one ingredient per line, instead of one run of text with loose dots that stuck to the words and wrapped onto lines of their own on a phone. And a recipe from Mealie now always has a comma between the ingredient and its note (`150 g cheddar, geraspt`). Mealie joins them with only a space, so the comma was there when you changed the servings, but not at the original servings.*
+
+### Opgelost in 4.34.4
+
+Issues: [#379](https://github.com/helmerzNL/MealieShopper/issues/379) en [#380](https://github.com/helmerzNL/MealieShopper/issues/380).
+
+- **Ingrediënten bij een stap staan onder elkaar.** Onder een bereidingsstap stonden de ingrediënten achter elkaar met losse punten ertussen. Die punten plakten aan de tekst en kwamen op een telefoon soms alleen op een regel. Het is nu een lijst met een ingrediënt per regel en een dunne lijn erboven. Een schermlezer leest hem ook als lijst.
+- **Altijd een komma tussen ingrediënt en notitie.** Mealie plakt de notitie met alleen een spatie achter het ingrediënt (`150 g cheddar geraspt`). MealieShopper zette er alleen een komma tussen als je de porties had aangepast. Nu staat hij er altijd, in het weekmenu, bij Recepten zoeken, in de boodschappenlijst en voor je AI-assistent. Een notitie die met een haakje begint, krijgt geen komma (`400 g tomaten (cherry) uit blik`), ook niet bij andere porties. De aantallen blijven zoals Mealie ze toont.
+
+### Tests in 4.34.4
+
+- `tests/test_reported_bugs.py`: de ingrediënten bij een stap zijn losse regels zonder scheidingstekens, en een recept uit Mealie heeft bij de gewone porties dezelfde komma als bij andere porties, zowel in het weekmenu als bij Recepten zoeken. Het dieetfilter krijgt nog steeds de weergave van Mealie zelf.
+
 ## v4.34.3
 
 *English summary: On installations that sync store orders (such as AH or Picnic) without ever having imported email order confirmations, the `imported_purchases` table does not exist yet. `shared_price_dirty._accounts_moved()` queried `imported_purchases` without checking if the table exists, causing `shared_price_dirty.refresh()` to fail with `no such table: imported_purchases` and leaving pending rows stuck in `shared_price_dirty`. It now checks `prices._tables(conn)` first and returns `False` when the table is absent.*

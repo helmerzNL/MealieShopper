@@ -183,12 +183,46 @@ def _line_text(quantity: float | None, unit: str, name: str, note: str) -> str:
     """ "200 g bloem, gezeefd": aantal, eenheid en ingrediënt, met de notitie na een komma.
 
     Zonder ingrediënt is de notitie zelf het ingrediënt ("4 uien" uit een regel die Mealie niet analyseerde).
+    Een notitie tussen haakjes krijgt geen komma ("400 g tomaten (cherry) uit blik").
     """
     head = " ".join(part for part in (format_quantity(quantity) if quantity else "", unit, name) if part)
     note = " ".join(str(note or "").split())
     if not note:
         return head
-    return f"{head}, {note}" if name else f"{head} {note}".strip()
+    return _with_note(head, note) if name else f"{head} {note}".strip()
+
+
+def _with_note(head: str, note: str) -> str:
+    """Zet de notitie achter het ingrediënt, met een komma ertussen als ze niet zelf al met een haakje of komma begint."""
+    if note.startswith(","):
+        return f"{head}{note}"
+    return f"{head} {note}" if note.startswith("(") else f"{head}, {note}"
+
+
+def separate_note(ingredient: Any) -> Any:
+    """Een kopie van een regel met een komma tussen ingrediënt en notitie: "150 g cheddar geraspt" wordt "150 g cheddar, geraspt".
+
+    Mealie plakt de notitie met alleen een spatie achter het ingrediënt (issue #380). De rest van de weergave blijft zoals Mealie
+    haar maakt, met haar eigen breuken en meervouden. Een regel zonder ingrediënt of notitie, of met een weergave die niet op de
+    notitie eindigt, komt ongewijzigd terug.
+    """
+    if not isinstance(ingredient, dict) or _blank(ingredient.get("food")):
+        return ingredient
+    note = " ".join(str(ingredient.get("note") or "").split())
+    display = " ".join(str(ingredient.get("display") or "").split())
+    if not note or not display.endswith(f" {note}"):
+        return ingredient
+    head = display[: -len(note)].rstrip()
+    if not head or head.endswith(","):
+        return ingredient
+    return {**ingredient, "display": _with_note(head, note)}
+
+
+def separate_notes(recipe: Any) -> Any:
+    """Een kopie van een recept met `separate_note` toegepast op alle regels."""
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("recipeIngredient"), list):
+        return recipe
+    return {**recipe, "recipeIngredient": [separate_note(item) for item in recipe["recipeIngredient"]]}
 
 
 def _unit_label(unit: Any, plural: bool) -> str:

@@ -830,7 +830,8 @@ async def get_recipe(slug: str) -> dict[str, Any]:
     # Regels die Mealie niet analyseerde ("1" + "200 ml melk") krijgen aantal, eenheid en ingrediënt.
     recipe = ingredients.normalize_recipe(await _fetch_recipe(slug))
     await recipe_nutrition.remember(recipe)  # elk opgehaald recept houdt de calorieën bij, om op te kunnen zoeken
-    return recipe
+    # Pas na `remember`: het dieetfilter rekent met de weergave van Mealie zelf.
+    return ingredients.separate_notes(recipe)
 
 
 def _image_path(recipe: dict[str, Any] | None) -> str | None:
