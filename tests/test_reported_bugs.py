@@ -31,6 +31,7 @@ import jwt
 import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
 import test_boot_js  # echte functies uit app.js in Node
+import test_cook_step_links  # als module: een recept in Mealie en zijn opzet
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -44,6 +45,7 @@ import test_picnic  # idem: de opzet van de Picnic-login
 import test_price_archive
 import test_price_import  # idem
 import test_recipe_nutrition  # idem: de opzet van de receptencache
+import test_recipe_view  # idem: de Node-opbouw van recipe_view.js
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
 from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
@@ -3282,3 +3284,81 @@ class SharedPriceDirtyMissingImportsTest(PricesCase):
             self.assertEqual(warning.call_count, 0)
             self.assertEqual(await conn.execute_fetchall("SELECT * FROM shared_price_dirty WHERE store='ah'"), [])
             self.assertTrue(await shared_price_dirty.ready(conn, "ah", "", "2026-12-27"))
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is niet geinstalleerd")
+class StepIngredientsListTest(unittest.TestCase):
+    """Melding #379 (27 december 2026): onder een bereidingsstap stonden de ingrediënten achter elkaar met losse punten ertussen;
+    op een telefoon plakten die aan de tekst of kwamen ze alleen op een regel."""
+
+    def test_2026_12_27_the_ingredients_of_a_step_are_a_list_without_separators(self) -> None:
+        recipe = test_recipe_view.recipe()
+        recipe["steps"][0]["uses"] = [0, 1]
+        script = "\n".join([test_recipe_view.PRELUDE, test_recipe_view.view_source(), f"out(renderCookView({json.dumps(recipe)}));"])
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        uses = re.findall(r'<ul class="cook-step__uses"[^>]*>(.*?)</ul>', json.loads(result.stdout), re.S)
+        self.assertEqual(
+            uses[0], '<li class="cook-step__use"><b>400 g</b> spaghetti</li><li class="cook-step__use">zout naar smaak</li>', "geen losse punten"
+        )
+
+
+class IngredientNoteCommaTest(test_cook_step_links.CookLinksCase):
+    """Melding #380 (27 december 2026): Mealie plakt de notitie met een spatie achter het ingrediënt, dus de komma die er bij
+    andere porties wel stond ("75 g cheddar, geraspt"), ontbrak bij de gewone porties ("150 g cheddar geraspt")."""
+
+    GRAM: ClassVar[dict[str, Any]] = {"name": "gram", "abbreviation": "g", "useAbbreviation": True}
+
+    def recipe(self) -> dict[str, Any]:
+        def line(quantity: float | None, food: str | None, note: str, display: str, unit: dict[str, Any] | None = None) -> dict[str, Any]:
+            return {"quantity": quantity, "unit": unit, "food": {"name": food} if food else None, "note": note, "display": display}
+
+        return {
+            **test_cook_step_links.recipe(),
+            "recipeIngredient": [
+                line(150, "cheddar", "geraspt", "150 g cheddar geraspt", self.GRAM),
+                line(400, "kidneybonen", "1 blik, afgespoeld", "400 g kidneybonen 1 blik, afgespoeld", self.GRAM),
+                line(400, "tomaten", "(cherry) uit blik", "400 g tomaten (cherry) uit blik", self.GRAM),
+                line(0.5, "komkommer", "in blokjes", "¹/₂ komkommer in blokjes"),
+                line(None, "zout", "naar smaak", "zout naar smaak"),
+                line(2, None, "uien", "2 uien"),
+                line(125, "crème fraîche", "", "125 g crème fraîche", self.GRAM),
+            ],
+        }
+
+    async def test_2026_12_27_the_note_has_the_same_comma_at_every_scale(self) -> None:
+        from mealieshopper import mealie, recipe_nutrition
+
+        plain = [
+            "150 g cheddar, geraspt",
+            "400 g kidneybonen, 1 blik, afgespoeld",
+            "400 g tomaten (cherry) uit blik",
+            "¹/₂ komkommer, in blokjes",
+            "zout, naar smaak",
+            "2 uien",
+            "125 g crème fraîche",
+        ]
+        double = [
+            "300 g cheddar, geraspt",
+            "800 g kidneybonen, 1 blik, afgespoeld",
+            "800 g tomaten (cherry) uit blik",
+            "1 komkommer, in blokjes",
+            "zout, naar smaak",
+            "4 uien",
+            "250 g crème fraîche",
+        ]
+        plan = [{"id": 1, "recipe": {"slug": "pasta-pesto"}}, {"id": 2, "recipe": {"slug": "pasta-pesto"}, "recipeScale": 2}]
+        with (
+            test_cook_step_links.routes() as api,
+            mock.patch.object(mealie, "group_slug", new_callable=mock.AsyncMock, return_value="thuis"),
+            mock.patch.object(mealie, "get_meal_plan", new_callable=mock.AsyncMock, return_value=plan),
+            mock.patch.object(recipe_nutrition, "remember", new_callable=mock.AsyncMock) as remember,
+        ):
+            api.get(test_cook_step_links.RECIPE).mock(return_value=httpx.Response(200, json=self.recipe()))
+            detail = (await self.client.get("/api/mealie/recipes/pasta-pesto")).get_json()
+            week = await mealie.get_meal_plan_with_recipes("2026-12-27", "2026-12-27")
+        self.assertEqual([item["line"] for item in detail["ingredients"]], plain, "Recepten zoeken")
+        shown = [[item["display"] for item in entry["recipeDetail"]["recipeIngredient"]] for entry in week]
+        self.assertEqual(shown, [plain, double], "het weekmenu, bij de gewone en bij dubbele porties")
+        seen = remember.call_args_list[0].args[0]["recipeIngredient"][0]["display"]
+        self.assertEqual(seen, "150 g cheddar geraspt", "het dieetfilter rekent met de weergave van Mealie zelf")

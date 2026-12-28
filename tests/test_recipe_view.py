@@ -502,11 +502,11 @@ class StepIngredientsJsTest(RecipeViewJsTest):
 
     def test_the_view_shows_the_ingredients_under_a_step(self):
         html = self.run_js(f"out(renderCookView(cookRecipeFromMealie({json.dumps(self.MEALIE)}, 'mealie:pasta-pesto', 'Pasta')));")
-        uses = re.findall(r'<p class="cook-step__uses" data-cook-uses="(\d)"( hidden)?>(.*?)</p>', html, re.S)
-        self.assertEqual([(index, bool(hidden)) for index, hidden, _ in uses], [("0", False), ("1", False), ("2", True)])
-        self.assertIn("cook.uses: </span>", uses[0][2])
-        self.assertIn("<b>400 g</b> spaghetti", uses[0][2])
-        self.assertIn("cook.uses_found: </span>", uses[1][2], "automatisch gevonden staat er voor een schermlezer bij")
+        uses = re.findall(r'<ul class="cook-step__uses" role="list" data-cook-uses="(\d)" aria-label="([^"]*)"( hidden)?>(.*?)</ul>', html, re.S)
+        self.assertEqual([(index, bool(hidden)) for index, _, hidden, _ in uses], [("0", False), ("1", False), ("2", True)])
+        self.assertEqual(uses[0][1], "cook.uses")
+        self.assertIn('<li class="cook-step__use"><b>400 g</b> spaghetti</li>', uses[0][3])
+        self.assertEqual(uses[1][1], "cook.uses_found", "automatisch gevonden staat er voor een schermlezer bij")
 
     def test_the_link_form_has_every_linkable_ingredient_with_the_current_ones_ticked(self):
         html = self.run_js(f"""
