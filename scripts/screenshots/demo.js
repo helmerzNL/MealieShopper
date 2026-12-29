@@ -53,6 +53,7 @@ function base(lang) {
     ["/api/mealie/status*", { configured: true, url: mealieUrl, source: "app", connected: true, verified: true, version: "v2.8.0", username: "anna" }],
     ["/api/update", { available: false, current: VERSION, latest: VERSION }],
     ["/api/whats-new*", { current: VERSION, versions: [] }], // geen popup over de schermafbeeldingen
+    ["/api/connectors/status*", { outages: [] }], // geen storingen van de winkels
     ["/api/pantry", { items: [] }], // wat je altijd in huis hebt (de boodschappenlijst onder het weekmenu); een scenario kan het vullen
   ];
 }
