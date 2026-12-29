@@ -1,0 +1,21 @@
+{
+  "version": "4.34.0",
+  "date": "2026-12-19",
+  "entries": [
+    {
+      "type": "new",
+      "nl": "Pas je een open bestelling bij Jumbo aan, dan gaan producten uit MealieShopper naar die bestelling in plaats van naar een nieuwe.",
+      "en": "When you are changing an open Jumbo order, products from MealieShopper go into that order instead of a new one."
+    },
+    {
+      "type": "new",
+      "nl": "Je open Jumbo-bestellingen staan in het tabblad Mandje, met een knop om er een aan te passen.",
+      "en": "Your open Jumbo orders are in the Basket tab, with a button to change one."
+    },
+    {
+      "type": "fix",
+      "nl": "Producten die Jumbo per gewicht verkoopt, staan met het juiste aantal in het mandje.",
+      "en": "Products that Jumbo sells by weight show the right quantity in the basket."
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": "4.33.9",
+  "date": "2026-12-13",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "Bij \"2 blokjes diepvriesgember\" stelt de controlelijst geen spekreepjes meer voor: blokjes is nu een hoeveelheid.",
+      "en": "For \"2 blokjes diepvriesgember\" the check list no longer suggests bacon strips: \"blokjes\" (cubes) now counts as an amount."
+    }
+  ]
+}

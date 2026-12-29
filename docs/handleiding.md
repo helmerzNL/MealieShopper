@@ -686,6 +686,8 @@ Rechtsboven staat je **avatar** met een uitklapmenu. Op een klein scherm opent d
 
 Onder **Over** (in het avatar-menu, op een telefoon onder **Meer**) zie je welke versie en commit er draait en welke componenten de app gebruikt. Met **MealieShopper op GitHub** open je de broncode, de releases en de issues van de app in een nieuw tabblad.
 
+Na een update opent één keer het venster **Wat is er nieuw**, voor iedereen die is ingelogd: wat er nieuw, verbeterd en opgelost is sinds de versie die je in deze browser het laatst zag. Zag je het venster in deze browser nog niet eerder, dan staat alleen de nieuwste versie erin. Met de knop **Wat is er nieuw** onder **Over** (en voor de beheerder ook onder **Instellingen, Systeem**) lees je het terug, ook van eerdere versies vanaf 4.33.6. De teksten zitten in de app zelf; er gaat geen aanvraag naar GitHub.
+
 <img src="screenshots/nl/about.png" alt="Over: versie, commit en de gebruikte componenten" width="900">
 
 Onder **Instellingen, Systeem** kijkt de app of er een nieuwere versie is; hoe dat werkt en hoe je bijwerkt, staat in de README onder [Beheer](../README.md#beheer).

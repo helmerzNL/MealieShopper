@@ -87,6 +87,7 @@ from . import (
     urls,
     users,
     watched_products,
+    whatsnew,
 )
 from .body_limits import DEFAULT_MAX_BODY, SizedRequest
 from .forwarded import ForwardedHeaders
@@ -344,6 +345,13 @@ def create_app() -> Quart:
     @app.get("/api/about")
     async def about_info():
         return jsonify(await about.about())
+
+    # Voor iedereen die is ingelogd, anders dan /api/update: wat er veranderde is voor wie de app gebruikt.
+    @app.get("/api/whats-new")
+    async def whats_new():
+        response = jsonify(await whatsnew.answer(request.args.get("since", ""), request.args.get("limit", "")))
+        response.headers["Cache-Control"] = "no-store"  # het antwoord volgt de taal uit de cookie
+        return response
 
     @app.get("/api/connectors/status")
     async def connectors_status():

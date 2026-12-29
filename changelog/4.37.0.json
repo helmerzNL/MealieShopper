@@ -1,0 +1,16 @@
+{
+  "version": "4.37.0",
+  "date": "2026-12-29",
+  "entries": [
+    {
+      "type": "new",
+      "nl": "Na een update zie je één keer wat er nieuw, verbeterd en opgelost is.",
+      "en": "After an update you see once what is new, improved and fixed."
+    },
+    {
+      "type": "new",
+      "nl": "Lees het later terug met de knop Wat is er nieuw onder Over.",
+      "en": "Read it again later with the What's new button under About."
+    }
+  ]
+}

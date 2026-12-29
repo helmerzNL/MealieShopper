@@ -58,6 +58,7 @@ TO_THREAD_ALLOWED: dict[str, str] = {
     "price_archive.py": "een prijsarchief uitpakken en controleren, invoegen en exporteren (zip, tar, gzip, tot een miljoen regels)",
     "prices.py": "een vervangen catalogus (honderdduizenden tuples) in stukken vrijgeven, zodat de GIL tussen twee stukken vrij komt",
     "uploads.py": "een stuk van een upload (tot 4 MB) naar schijf schrijven",
+    "whatsnew.py": "de bestanden van changelog/ één keer lezen",
     "telemetry.py": "bij het afsluiten wachten tot de thread van de bewaker stopt (Thread.join, hooguit loop_guard.JOIN_TIMEOUT)",
 }
 

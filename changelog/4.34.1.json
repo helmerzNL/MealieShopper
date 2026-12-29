@@ -1,0 +1,11 @@
+{
+  "version": "4.34.1",
+  "date": "2026-12-26",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "De bereidingstijd die je in Mealie met de tijdkiezer invult, staat nu ook in MealieShopper.",
+      "en": "The cooking time you set with the time picker in Mealie now shows in MealieShopper too."
+    }
+  ]
+}

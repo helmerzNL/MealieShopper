@@ -1,0 +1,16 @@
+{
+  "version": "4.34.4",
+  "date": "2026-12-28",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "De ingrediënten bij een bereidingsstap staan onder elkaar, zonder losse punten ertussen.",
+      "en": "The ingredients under a cooking step are now listed one per line, without loose dots between them."
+    },
+    {
+      "type": "fix",
+      "nl": "Tussen een ingrediënt en de notitie erbij staat altijd een komma.",
+      "en": "There is always a comma between an ingredient and its note."
+    }
+  ]
+}

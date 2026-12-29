@@ -1,0 +1,11 @@
+{
+  "version": "4.35.0",
+  "date": "2026-12-29",
+  "entries": [
+    {
+      "type": "improved",
+      "nl": "Heeft een ingrediënt in Mealie een Engelse naam, dan zoekt de controlelijst het in de winkel met de Nederlandse naam.",
+      "en": "When an ingredient in Mealie has an English name, the check list searches the store with its Dutch name."
+    }
+  ]
+}

@@ -43,6 +43,8 @@ ARG BUILD_TAG=latest
 ENV MEALIESHOPPER_TAG=$BUILD_TAG
 
 COPY VERSION .
+# De teksten van "Wat is er nieuw" (mealieshopper/whatsnew.py).
+COPY changelog ./changelog
 COPY mealieshopper ./mealieshopper
 COPY static ./static
 COPY templates ./templates

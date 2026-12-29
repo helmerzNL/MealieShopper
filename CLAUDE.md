@@ -18,7 +18,11 @@ Afspraken voor het werken aan MealieShopper (voor Claude Code en andere AI-hulpe
 1. Verhoog `VERSION` (alleen `X.Y.Z`).
    Draai daarna `python scripts/ha_addon.py`: dat zet de versie in de Home Assistant-add-ons (`homeassistant/`). `tests/test_ha_addon.py` faalt als ze afwijken.
 2. Schrijf bovenaan `CHANGELOG.md` een kopje `## vX.Y.Z` met alle features en functies, fixes, verwijderde dingen en de pull requests (en eventuele issues) sinds de vorige versie. Die tekst wordt de release-tekst op GitHub.
-3. Na het mergen naar `beta` maakt `.github/workflows/release.yml` de pre-release `vX.Y.Z-beta`; na de promotie naar `main` de stabiele release `vX.Y.Z`, met de tekst van alle versies sinds de vorige stabiele release (zo staat ook wat alleen als beta uitkwam erin). Controleer dat de release er staat; zo niet, start de workflow dan handmatig (`workflow_dispatch`).
+3. Schrijf `changelog/X.Y.Z.json`: de korte tekst voor wie de app gebruikt. De app toont hem één keer na een update (**Wat is er nieuw**). Dit volgt [`whats-new.md`](https://github.com/Flux76HQ/App-Guidance/blob/main/shared/guidelines/whats-new.md) van Flux76HQ/App-Guidance, in de vorm waarbij de pull request zelf `VERSION` ophoogt.
+   - Per regel `type` (`new`, `improved` of `fix`), `nl` en `en`: één zin zonder opmaak, hooguit 300 tekens, over wat iemand ziet of nu kan, niet over de code.
+   - Merkt een gebruiker niets van de versie, schrijf dan `"entries": []`.
+   - Bestanden van eerdere versies blijven zoals ze zijn. `tests/test_whatsnew.py` faalt als het bestand ontbreekt of niet klopt.
+4. Na het mergen naar `beta` maakt `.github/workflows/release.yml` de pre-release `vX.Y.Z-beta`; na de promotie naar `main` de stabiele release `vX.Y.Z`, met de tekst van alle versies sinds de vorige stabiele release (zo staat ook wat alleen als beta uitkwam erin). Controleer dat de release er staat; zo niet, start de workflow dan handmatig (`workflow_dispatch`).
 
 `tests/test_release.py` faalt als `VERSION` geen kopje in `CHANGELOG.md` heeft.
 

@@ -47,6 +47,7 @@ Only documentation or tests, with no effect on the app? Write: "No new version n
 
 - [ ] `VERSION` is verhoogd naar `X.Y.Z`, **of** deze pull request is geen nieuwe versie. / `VERSION` is raised to `X.Y.Z`, **or** this pull request is not a new version.
 - [ ] `CHANGELOG.md` heeft bovenaan een kopje `## vX.Y.Z` met de features en functies, fixes, verwijderde dingen en de pull requests en issues sinds de vorige versie; die tekst wordt de releasetekst. / `CHANGELOG.md` has a heading `## vX.Y.Z` at the top with the features and functions, fixes, removed things and the pull requests and issues since the previous version; that text becomes the release text.
+- [ ] `changelog/X.Y.Z.json` zegt in het Nederlands en Engels wat een gebruiker van deze versie merkt (`"entries": []` als dat niets is). / `changelog/X.Y.Z.json` says in Dutch and English what a user notices of this version (`"entries": []` when that is nothing).
 - [ ] Na het mergen naar `beta` staat de pre-release `vX.Y.Z-beta` er (anders `release.yml` starten met `workflow_dispatch`). / After merging to `beta` the pre-release `vX.Y.Z-beta` exists (otherwise start `release.yml` with `workflow_dispatch`).
 
 ## Checklist
