@@ -1,0 +1,11 @@
+{
+  "version": "4.34.3",
+  "date": "2026-12-27",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "De prijsgeschiedenis wordt weer bijgewerkt als je nooit bestellingen uit e-mail hebt geïmporteerd.",
+      "en": "The price history is updated again if you never imported orders from email."
+    }
+  ]
+}

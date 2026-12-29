@@ -469,6 +469,7 @@ function refreshLinkStatuses() {
   if (typeof refreshJumboStatus === "function") refreshJumboStatus();
   if (typeof refreshCrispStatus === "function") refreshCrispStatus();
   if (typeof startUpdateCheck === "function") startUpdateCheck();
+  if (typeof startWhatsNew === "function") startWhatsNew();
   if (typeof startConnectorStatus === "function") startConnectorStatus();
 }
 

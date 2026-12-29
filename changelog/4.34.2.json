@@ -1,0 +1,11 @@
+{
+  "version": "4.34.2",
+  "date": "2026-12-26",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "Een recept met gehakte kruiden of groente telt niet meer als een recept met vlees.",
+      "en": "A Dutch recipe with chopped (\"gehakte\") herbs or vegetables no longer counts as a recipe with meat."
+    }
+  ]
+}

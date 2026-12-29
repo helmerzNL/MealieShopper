@@ -5591,6 +5591,13 @@ body.has-onboarding {
   font-size: var(--text-xs);
 }
 
+.about-actions {
+  display: flex;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .about-repo {
   width: fit-content;
   text-decoration: none;
@@ -7322,6 +7329,53 @@ html.is-standalone body {
 .update-facts dd {
   margin: 0;
   font-weight: 600;
+}
+
+/* Wat is er nieuw (whatsnew.js): per versie een kop met de dag, en eronder Nieuw, Verbeterd en Opgelost. */
+.whatsnew-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.whatsnew-dialog .product-dialog__actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.whatsnew-dialog #whatsnew-title:focus {
+  outline: none;
+}
+
+.whatsnew-release + .whatsnew-release {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.whatsnew-release h4 {
+  margin: 0;
+  font-size: var(--text-ui);
+}
+
+.whatsnew-release h4 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.whatsnew-release h5 {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.whatsnew-release ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
 }
 
 #ah-orders-main h3 {

@@ -1,0 +1,11 @@
+{
+  "version": "4.33.8",
+  "date": "2026-12-07",
+  "entries": [
+    {
+      "type": "fix",
+      "nl": "Koppeling controleren bij Picnic meldt geen fouten meer voor onderdelen die Picnic niet heeft.",
+      "en": "The Picnic link check no longer reports errors for parts that Picnic does not have."
+    }
+  ]
+}

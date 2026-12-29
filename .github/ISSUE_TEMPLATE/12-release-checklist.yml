@@ -35,6 +35,7 @@ body:
     options:
     - label: "`VERSION` is verhoogd / `VERSION` is raised"
     - label: "`CHANGELOG.md` heeft bovenaan een kopje `## vX.Y.Z` met features, fixes, verwijderde dingen en pull requests / `CHANGELOG.md` has a heading `## vX.Y.Z` at the top with features, fixes, removed things and pull requests"
+    - label: "`changelog/X.Y.Z.json` zegt in het Nederlands en Engels wat een gebruiker merkt / `changelog/X.Y.Z.json` says in Dutch and English what a user notices"
     - label: Interface (`static/i18n/`), README's en voorbeeld-`.env`-bestanden zijn in het Nederlands en Engels gelijk / Interface (`static/i18n/`), READMEs and example `.env` files are the same in Dutch and English
     - label: Nieuwe tabellen met gegevens staan in `backup.DATA_TABLES` of bewust in `EXCLUDED_TABLES` / New data tables are in `backup.DATA_TABLES` or deliberately in `EXCLUDED_TABLES`
     - label: Wijzigingen in Compose of `.env.example` zijn in de pull request als instructie voor de beheerder beschreven / Changes to Compose or `.env.example` are described in the pull request as an instruction for the operator

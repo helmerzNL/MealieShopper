@@ -2,6 +2,22 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.37.0
+
+*English summary: After an update, MealieShopper now opens a What's new pop-up once per browser, for everyone who is signed in. It lists what is new, improved and fixed since the version last shown there, in Dutch or English. A browser that has not shown it before gets only the latest version, and a new installation gets nothing. The What's new button under About, and next to the update check, shows it again, going back to 4.33.6. The texts ship with the app, so nothing is requested from GitHub.*
+
+### Nieuw in 4.37.0
+
+- **Wat is er nieuw, na een update.** De eerste keer dat een nieuwe versie in een browser draait, opent een venster met wat er nieuw, verbeterd en opgelost is sinds de versie die daar het laatst te zien was. Iedereen die is ingelogd krijgt het, niet alleen de beheerder. Het komt één keer; staat er al een ander venster open, dan wacht het tot dat dicht is.
+- Heeft een browser het venster nog niet eerder getoond, dan staat alleen de nieuwste versie erin. Wie MealieShopper net installeert, krijgt het niet te zien.
+- **Teruglezen.** Met de knop **Wat is er nieuw** onder **Over**, en bij de updatecheck onder **Instellingen, Systeem**, staan alle versies vanaf 4.33.6 onder elkaar.
+- De teksten zijn in het Nederlands en Engels en zitten in de app (`changelog/X.Y.Z.json`, gelezen via `GET /api/whats-new`). Er gaat geen aanvraag naar GitHub en niets over de installatie naar buiten.
+- Een nieuwe versie heeft voortaan ook zo'n bestand nodig, zie `CLAUDE.md`. Een installatie hoeft niets aan te passen.
+
+### Tests in 4.37.0
+
+- `tests/test_whatsnew.py` (nieuw): elk bestand klopt en de huidige versie heeft er een, de route (volgorde, `since`, `limit`, taal, alleen na inloggen, geen nieuwere versie dan die draait, een kapot bestand), de image bevat de map, en het venster zelf in Node: één keer, alleen de nieuwste versie bij een nieuwe browser, niets bij een nieuwe installatie, zonder opslag of zonder server, en tekst die nooit als HTML in de pagina komt.
+
 ## v4.35.0
 
 *English summary: The check list now searches the store in Dutch when an ingredient in Mealie has an English name. The stores are Dutch, so "bell pepper" and "bay leaf" found nothing at Jumbo and "whipping cream" gave clotted cream. MealieShopper already had a fixed list with English and Dutch ingredient names for the recipe suggestions; the check list now uses it too, for every store. Only a name that is translated completely is searched in Dutch, and if the store finds nothing, the English name is searched after all. The name in Mealie, on the shopping list and in the check list does not change, earlier choices stay, and what you type in a search field is searched literally. Dutch names are searched as before, and so are names that are normal in Dutch too, such as "bacon", "lime" and "noodles".*
@@ -4473,6 +4489,7 @@ Bij **elke** nieuwe versie hoort een nieuwe GitHub release:
 
 1. Verhoog `VERSION` (alleen `X.Y.Z`).
 2. Voeg bovenaan dit bestand een kopje `## vX.Y.Z` toe met wat er nieuw is: functies, fixes, verwijderde dingen en de pull requests en issues erbij.
-3. Merge naar `main`. De workflow `.github/workflows/release.yml` maakt dan de tag `vX.Y.Z` en de GitHub release, met de tekst onder dat kopje. Bestaat de release al, dan gebeurt er niets.
+3. Schrijf `changelog/X.Y.Z.json` met de korte tekst voor gebruikers, in het Nederlands en Engels (zie `CLAUDE.md`).
+4. Merge naar `main`. De workflow `.github/workflows/release.yml` maakt dan de tag `vX.Y.Z` en de GitHub release, met de tekst onder dat kopje. Bestaat de release al, dan gebeurt er niets.
 
 `tests/test_release.py` laat de pull request falen als `VERSION` geen eigen kopje in dit bestand heeft.

@@ -686,6 +686,8 @@ At the top right is your **avatar** with a drop-down menu. On a small screen the
 
 Under **About** (in the avatar menu, on a phone under **More**) you see which version and commit is running and which components the app uses. **MealieShopper on GitHub** opens the app's source code, releases and issues in a new tab.
 
+After an update the **What's new** window opens once, for everyone who is signed in: what is new, improved and fixed since the version you last saw in this browser. If this browser has not shown the window before, it lists only the latest version. The **What's new** button under **About** (and for the administrator also under **Settings, System**) shows it again, including earlier versions back to 4.33.6. The texts are part of the app itself; nothing is requested from GitHub.
+
 <img src="screenshots/en/about.png" alt="About: version, commit and the components used" width="900">
 
 Under **Settings, System** the app checks whether a newer version exists; how that works and how to update is in the README under [Running it](../README.en.md#running-it).
