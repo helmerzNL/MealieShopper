@@ -31,6 +31,7 @@ import jwt
 import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
 import test_boot_js  # echte functies uit app.js in Node
+import test_cook_step_links  # als module: een recept in Mealie en zijn opzet
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -43,6 +44,8 @@ import test_order_views  # idem: de Node-opbouw van order_views.js en de gedeeld
 import test_picnic  # idem: de opzet van de Picnic-login
 import test_price_archive
 import test_price_import  # idem
+import test_recipe_nutrition  # idem: de opzet van de receptencache
+import test_recipe_view  # idem: de Node-opbouw van recipe_view.js
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
 from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
@@ -3056,3 +3059,306 @@ class MealieStructuredTimeSecondsTest(unittest.TestCase):
         )
         self.assertEqual(mealie.recipe_minutes({"totalTime": "45 min", "totalTimeSeconds": None}), 45)
         self.assertIsNone(mealie.recipe_minutes({"totalTime": None, "totalTimeSeconds": 0}))
+
+
+class ChoppedVsMincedMeatDietTest(test_recipe_nutrition.NutritionCase):
+    """Melding #374 (26 december 2026): "gehakt" en "gehakte" als snijwijze (grof gehakt, gehakte peterselie, notitie "gehakt" bij
+    knoflook of paksoi) matchten op `\\bgehakt` in `_MEAT`, waardoor vegetarische recepten als `vlees` werden ingedeeld."""
+
+    def test_2026_12_26_chopped_herbs_and_vegetables_stay_vegan(self) -> None:
+        from mealieshopper import recipe_diet
+
+        chopped_lines = [
+            "10 g verse koriander, grof gehakt",
+            "2 el gehakte peterselie",
+            "handje grof gehakte walnoten",
+            "2 tl knoflook, gehakt",
+            "1 ui (gehakt)",
+            "1 el gehaktkruiden",
+        ]
+        self.assertEqual(recipe_diet.classify(chopped_lines), {"diet": "veganistisch", "proteins": []})
+
+        mealie_recipe = {
+            "recipeIngredient": [
+                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt", "originalText": "2 tl knoflook gehakt"},
+                {"food": {"name": "paksoi"}, "note": "optioneel, gehakt", "display": "100 g paksoi optioneel, gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(mealie_recipe)),
+            {"diet": "veganistisch", "proteins": []},
+        )
+
+    def test_2026_12_26_actual_minced_meat_and_linked_display_texts_keep_their_diet(self) -> None:
+        from mealieshopper import recipe_diet
+
+        for line in (
+            "300 g gehakt",
+            "500 g rundergehakt",
+            "half-om-half gehakt",
+            "250 g mager gehakt",
+            "gehaktballetjes",
+            "400 g gehaktmix",
+            "2 gehaktschnitzels",
+        ):
+            self.assertEqual(recipe_diet.classify([line]), {"diet": "", "proteins": ["vlees"]}, line)
+
+        half_om_half = {
+            "recipeIngredient": [
+                {"food": {"name": "half-om-half"}, "note": "gehakt", "display": "300 g half-om-half gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(half_om_half)),
+            {"diet": "", "proteins": ["vlees"]},
+            "ingrediënt half-om-half met notitie gehakt blijft vlees",
+        )
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines({"recipeIngredient": [{"food": {"name": "half-om-half"}, "note": "gehakt"}]})),
+            {"diet": "", "proteins": ["vlees"]},
+        )
+
+        beef_stock = {
+            "recipeIngredient": [
+                {"food": {"name": "bouillonblokje"}, "note": "", "display": "1 runderbouillonblokje", "originalText": "1 runderbouillonblokje"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(beef_stock)),
+            {"diet": "", "proteins": []},
+            "display en originalText blijven meetellen bij een gekoppeld ingrediënt",
+        )
+
+        with_mince_note = {
+            "recipeIngredient": [
+                {"food": {"name": "pastasaus"}, "note": "met gehakt", "display": "1 pot pastasaus met gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(with_mince_note)),
+            {"diet": "", "proteins": ["vlees"]},
+        )
+
+        veg_mince = {
+            "recipeIngredient": [
+                {"food": {"name": "gehakt"}, "note": "", "display": "300 g vegetarisch gehakt", "originalText": "300 g vegetarisch gehakt"},
+            ]
+        }
+        self.assertEqual(
+            recipe_diet.classify(recipe_diet.ingredient_lines(veg_mince)),
+            {"diet": "vegetarisch", "proteins": []},
+        )
+
+    async def test_2026_12_26_cached_recipes_recompute_derived_once_after_update(self) -> None:
+        import time
+
+        from helpers import routes
+
+        from mealieshopper import mealie, recipe_nutrition
+
+        dahl = test_recipe_nutrition.recipe(
+            1,
+            "Linzen dahl",
+            450,
+            recipeIngredient=[
+                {"food": {"name": "knoflook"}, "note": "gehakt", "display": "2 tl knoflook gehakt"},
+                {"food": {"name": "koriander"}, "note": "grof gehakt", "display": "10 g verse koriander, grof gehakt"},
+            ],
+            tags=[{"id": "id-Vlees", "name": "Vlees", "slug": "vlees"}],
+        )
+        bolognese = test_recipe_nutrition.recipe(
+            2,
+            "Bolognese",
+            620,
+            recipeIngredient=[{"food": {"name": "gehaktmix"}, "note": "", "display": "400 g gehaktmix"}],
+            tags=[{"id": "id-Vlees", "name": "Vlees", "slug": "vlees"}],
+        )
+        self.add(dahl, bolognese)
+
+        # Cache zoals die er vóór 4.34.2 uitziet: zonder kolom `derived_version`, met de oude `derived` ("vlees") en een verse
+        # `synced_at`, terwijl `updatedAt` in Mealie niet veranderde.
+        await auth.ensure_db()
+        async with auth.connect() as conn:
+            await conn.executescript(recipe_nutrition.SCHEMA)
+            for table, column, kind in recipe_nutrition.COLUMN_MIGRATIONS:
+                if column != "derived_version":
+                    await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            now = time.time()
+            for item in (dahl, bolognese):
+                await conn.execute(
+                    """
+                    INSERT INTO mealie_recipe_nutrition (recipe_id, slug, name, updated_at, kcal, card, fetched_at, nutrition,
+                      tags, categories, minutes, created_at, rating, derived, auto_tags)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["id"],
+                        item["slug"],
+                        item["name"],
+                        item["updatedAt"],
+                        450,
+                        json.dumps(mealie.recipe_card(item)),
+                        now,
+                        json.dumps({"calories": 450}),
+                        json.dumps([{"slug": "vlees", "name": "Vlees"}]),
+                        json.dumps([]),
+                        None,
+                        "",
+                        None,
+                        json.dumps({"diet": "", "proteins": ["vlees"]}),
+                        json.dumps({"added": ["Vlees"], "declined": []}),
+                    ),
+                )
+            await conn.execute(
+                "INSERT INTO mealie_recipe_nutrition_meta (id, base, synced_at) VALUES (1, ?, ?)",
+                (mealie.normalize_url(test_recipe_nutrition.URL), now),
+            )
+            await conn.commit()
+
+        patches: list[tuple[str, list[str]]] = []
+
+        def mock_tags(api: Any) -> None:
+            def create_tag(request: httpx.Request) -> httpx.Response:
+                name = json.loads(request.content)["name"]
+                return httpx.Response(201, json={"id": f"id-{name}", "name": name, "slug": name.lower()})
+
+            def patch(request: httpx.Request, slug: str) -> httpx.Response:
+                tags = json.loads(request.content)["tags"]
+                patches.append((slug, [tag["name"] for tag in tags]))
+                self.recipes[slug] = {**self.recipes[slug], "tags": tags}
+                return httpx.Response(200, json=self.recipes[slug])
+
+            api.get(f"{test_recipe_nutrition.URL}/api/organizers/tags").mock(return_value=httpx.Response(200, json={"items": []}))
+            api.get(url__regex=rf"^{test_recipe_nutrition.URL}/api/organizers/tags/slug/").mock(return_value=httpx.Response(404))
+            api.post(f"{test_recipe_nutrition.URL}/api/organizers/tags").mock(side_effect=create_tag)
+            api.patch(url__regex=rf"^{test_recipe_nutrition.URL}/api/recipes/(?P<slug>[a-z0-9-]+)$").mock(side_effect=patch)
+
+        with routes() as api:
+            self.mock_mealie(api)
+            mock_tags(api)
+            found = await recipe_nutrition.search("", {}, wanted=recipe_nutrition.Filters(diet="veganistisch"))
+            if recipe_nutrition.tags_running():
+                await recipe_nutrition.tags_running()
+            self.assertEqual([r["name"] for r in found["recipes"]], ["Linzen dahl"], "derived is direct opnieuw berekend")
+            self.assertEqual(recipe_nutrition.refresh_progress(), {"done": 2, "total": 2}, "beide oude rijen één keer opgehaald")
+            self.assertEqual(
+                patches,
+                [("recept-1", ["Veganistisch", "Vegetarisch"])],
+                "Vlees is weg bij het veganistische recept en blijft staan bij de gehaktmix",
+            )
+
+            # De volgende ronde haalt geen ongewijzigd recept opnieuw op.
+            self.details.clear()
+            patches.clear()
+            await self.refresh()
+            if recipe_nutrition.tags_running():
+                await recipe_nutrition.tags_running()
+            self.assertEqual(self.details, [], "na de eenmalige herberekening geen extra verzoeken")
+            self.assertEqual(recipe_nutrition.refresh_progress(), {"done": 0, "total": 0})
+            self.assertEqual(patches, [])
+
+
+class SharedPriceDirtyMissingImportsTest(PricesCase):
+    """Melding #377 (27 december 2026): op een installatie zonder geïmporteerde e-mailbevestigingen ontbreekt de tabel
+    `imported_purchases`. Zodra een gesynchroniseerde bestelling een `accounts`-rij in `shared_price_dirty` zet, faalt
+    `shared_price_dirty.refresh()` met `no such table: imported_purchases` en loopt `shared_price_dirty` niet meer leeg."""
+
+    async def test_2026_12_27_refresh_drains_accounts_dirty_rows_without_imported_purchases_table(self) -> None:
+        from mealieshopper import shared_price_dirty, shared_price_overlay
+
+        item = {"productId": 123, "title": "AH Halfvolle melk", "brand": "AH", "unitSize": "1 l", "price": 1.39, "quantity": 1}
+        await self.ah_order(1001, "delivered", "2026-12-20", item)
+        with mock.patch.object(prices, "_now", return_value="2026-12-27T08:00:00+00:00"):
+            await shared_price_overlay.prepare("ah")
+        async with prices._connect() as conn:
+            self.assertNotIn("imported_purchases", await prices._tables(conn))
+
+        # Een volgende synchronisatie van dezelfde bestelling zet via de trigger een `accounts`-rij in `shared_price_dirty`.
+        await self.ah_order(1001, "delivered", "2026-12-20", item)
+        async with prices._connect() as conn:
+            kinds = {row[0] for row in await conn.execute_fetchall("SELECT kind FROM shared_price_dirty WHERE store='ah'")}
+            self.assertIn(shared_price_dirty.ACCOUNTS, kinds)
+            with mock.patch.object(shared_price_dirty.log, "warning") as warning:
+                clean = await shared_price_dirty.refresh(conn, None, "ah", "2026-12-27")
+            self.assertTrue(clean, "refresh mag niet falen als imported_purchases niet bestaat")
+            self.assertEqual(warning.call_count, 0)
+            self.assertEqual(await conn.execute_fetchall("SELECT * FROM shared_price_dirty WHERE store='ah'"), [])
+            self.assertTrue(await shared_price_dirty.ready(conn, "ah", "", "2026-12-27"))
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is niet geinstalleerd")
+class StepIngredientsListTest(unittest.TestCase):
+    """Melding #379 (27 december 2026): onder een bereidingsstap stonden de ingrediënten achter elkaar met losse punten ertussen;
+    op een telefoon plakten die aan de tekst of kwamen ze alleen op een regel."""
+
+    def test_2026_12_27_the_ingredients_of_a_step_are_a_list_without_separators(self) -> None:
+        recipe = test_recipe_view.recipe()
+        recipe["steps"][0]["uses"] = [0, 1]
+        script = "\n".join([test_recipe_view.PRELUDE, test_recipe_view.view_source(), f"out(renderCookView({json.dumps(recipe)}));"])
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        uses = re.findall(r'<ul class="cook-step__uses"[^>]*>(.*?)</ul>', json.loads(result.stdout), re.S)
+        self.assertEqual(
+            uses[0], '<li class="cook-step__use"><b>400 g</b> spaghetti</li><li class="cook-step__use">zout naar smaak</li>', "geen losse punten"
+        )
+
+
+class IngredientNoteCommaTest(test_cook_step_links.CookLinksCase):
+    """Melding #380 (27 december 2026): Mealie plakt de notitie met een spatie achter het ingrediënt, dus de komma die er bij
+    andere porties wel stond ("75 g cheddar, geraspt"), ontbrak bij de gewone porties ("150 g cheddar geraspt")."""
+
+    GRAM: ClassVar[dict[str, Any]] = {"name": "gram", "abbreviation": "g", "useAbbreviation": True}
+
+    def recipe(self) -> dict[str, Any]:
+        def line(quantity: float | None, food: str | None, note: str, display: str, unit: dict[str, Any] | None = None) -> dict[str, Any]:
+            return {"quantity": quantity, "unit": unit, "food": {"name": food} if food else None, "note": note, "display": display}
+
+        return {
+            **test_cook_step_links.recipe(),
+            "recipeIngredient": [
+                line(150, "cheddar", "geraspt", "150 g cheddar geraspt", self.GRAM),
+                line(400, "kidneybonen", "1 blik, afgespoeld", "400 g kidneybonen 1 blik, afgespoeld", self.GRAM),
+                line(400, "tomaten", "(cherry) uit blik", "400 g tomaten (cherry) uit blik", self.GRAM),
+                line(0.5, "komkommer", "in blokjes", "¹/₂ komkommer in blokjes"),
+                line(None, "zout", "naar smaak", "zout naar smaak"),
+                line(2, None, "uien", "2 uien"),
+                line(125, "crème fraîche", "", "125 g crème fraîche", self.GRAM),
+            ],
+        }
+
+    async def test_2026_12_27_the_note_has_the_same_comma_at_every_scale(self) -> None:
+        from mealieshopper import mealie, recipe_nutrition
+
+        plain = [
+            "150 g cheddar, geraspt",
+            "400 g kidneybonen, 1 blik, afgespoeld",
+            "400 g tomaten (cherry) uit blik",
+            "¹/₂ komkommer, in blokjes",
+            "zout, naar smaak",
+            "2 uien",
+            "125 g crème fraîche",
+        ]
+        double = [
+            "300 g cheddar, geraspt",
+            "800 g kidneybonen, 1 blik, afgespoeld",
+            "800 g tomaten (cherry) uit blik",
+            "1 komkommer, in blokjes",
+            "zout, naar smaak",
+            "4 uien",
+            "250 g crème fraîche",
+        ]
+        plan = [{"id": 1, "recipe": {"slug": "pasta-pesto"}}, {"id": 2, "recipe": {"slug": "pasta-pesto"}, "recipeScale": 2}]
+        with (
+            test_cook_step_links.routes() as api,
+            mock.patch.object(mealie, "group_slug", new_callable=mock.AsyncMock, return_value="thuis"),
+            mock.patch.object(mealie, "get_meal_plan", new_callable=mock.AsyncMock, return_value=plan),
+            mock.patch.object(recipe_nutrition, "remember", new_callable=mock.AsyncMock) as remember,
+        ):
+            api.get(test_cook_step_links.RECIPE).mock(return_value=httpx.Response(200, json=self.recipe()))
+            detail = (await self.client.get("/api/mealie/recipes/pasta-pesto")).get_json()
+            week = await mealie.get_meal_plan_with_recipes("2026-12-27", "2026-12-27")
+        self.assertEqual([item["line"] for item in detail["ingredients"]], plain, "Recepten zoeken")
+        shown = [[item["display"] for item in entry["recipeDetail"]["recipeIngredient"]] for entry in week]
+        self.assertEqual(shown, [plain, double], "het weekmenu, bij de gewone en bij dubbele porties")
+        seen = remember.call_args_list[0].args[0]["recipeIngredient"][0]["display"]
+        self.assertEqual(seen, "150 g cheddar geraspt", "het dieetfilter rekent met de weergave van Mealie zelf")

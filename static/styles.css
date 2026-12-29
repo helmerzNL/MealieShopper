@@ -3998,13 +3998,15 @@ html:has(#cook-mode[open]) {
   margin-bottom: auto;
 }
 
-/* ---- Ingrediënten bij een stap (issue #309). In de lijst met stappen kort onder de tekst, in de kookmodus met vinkjes. */
+/* ---- Ingrediënten bij een stap (issue #309). In de lijst met stappen onder elkaar onder de tekst, in de kookmodus met vinkjes. */
 .cook .cook-step__uses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 0;
+  display: grid;
+  gap: 4px;
   max-width: 68ch;
-  margin: 8px 0 0;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
   color: var(--muted);
   font-size: var(--text-md);
   line-height: 1.5;

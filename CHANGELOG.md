@@ -23,6 +23,67 @@ Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar
 - `tests/test_drinks.py` (nieuw): de stijl per gerecht (naam, dan wat erin zit), de productfilters (geen Sparkling Tea of rosébier als alcoholvrije rosé, geen witbier als alcoholvrije witte wijn), bonus eerst en dan het goedkoopste, het soort drank, de drankbonus per soort met favorieten eerst en zonder alcohol alleen alcoholvrij, de AI (alleen bekende stijlen en nummers, geen rode wijn bij vis, geen recepttitels), een nul na een cijfer, punt of komma ("2.0%", "5,0%", "10.0%") is niet alcoholvrij, pasta of pizza met vis krijgt geen rode wijn, wijn per liter vergeleken, wijnazijn, zuurkool en zeep zijn geen drank, alleen een alcoholvrije keuze laat de wijn aan de regel, standaard uit en het verborgen tabblad, de eigen keuze, de favorieten en de back-up. Een test controleert dat de module geen adres op gall.nl bevat.
 - `tests/test_i18n.py`: `static/drinks.js` hoort bij de gecontroleerde scripts.
 - `tests/test_backup.py`: de gekozen drank bij een recept en de schakelaar komen terug met een herstel (`drink_styles`, onderdeel *Gekozen drank bij de recepten*).
+## v4.35.0
+
+*English summary: The check list now searches the store in Dutch when an ingredient in Mealie has an English name. The stores are Dutch, so "bell pepper" and "bay leaf" found nothing at Jumbo and "whipping cream" gave clotted cream. MealieShopper already had a fixed list with English and Dutch ingredient names for the recipe suggestions; the check list now uses it too, for every store. Only a name that is translated completely is searched in Dutch, and if the store finds nothing, the English name is searched after all. The name in Mealie, on the shopping list and in the check list does not change, earlier choices stay, and what you type in a search field is searched literally. Dutch names are searched as before, and so are names that are normal in Dutch too, such as "bacon", "lime" and "noodles".*
+
+### Nieuw in 4.35.0
+
+Issue: [#371](https://github.com/helmerzNL/MealieShopper/issues/371). Pull request: [#372](https://github.com/helmerzNL/MealieShopper/pull/372).
+
+- **De controlelijst zoekt een Engelse naam uit Mealie in het Nederlands.** De winkels zijn Nederlands: "bell pepper" en "bay leaf" gaven bij Jumbo niets, en "whipping cream" gaf clotted cream. De vaste woordenlijst van de receptvoorstellen geldt nu ook voor de zoekopdracht van de controlelijst, bij elke winkel, ook met *Liever biologisch*. Er gaat niets naar een vertaaldienst.
+- Alleen een naam die helemaal vertaald is, wordt in het Nederlands gezocht: "ground cumin" blijft Engels en wordt geen "ground komijn". Vindt de winkel niets op de Nederlandse naam, dan zoekt MealieShopper alsnog op de Engelse.
+- De naam in Mealie, op de boodschappenlijst en in de controlelijst blijft zoals hij is, en wat je eerder koos, blijft bij die naam onthouden. Wat je zelf in een zoekveld typt, wordt letterlijk gezocht. Een Nederlandse naam wordt gezocht zoals voorheen, en ook een naam die in het Nederlands net zo gewoon is: "bacon", "lime", "noodles", "steak", "baguette" en "mayo". De receptvoorstellen vertalen die wel.
+- De woordenlijst kent nu ook "celery stick", "chicken thigh fillet", "peeled tomato" en "red chilli"; dat geldt ook voor de receptvoorstellen.
+
+### Tests in 4.35.0
+
+- `tests/test_cart_english.py` (nieuw): de winkel krijgt de Nederlandse naam en de regel houdt de Engelse, de terugval op de Engelse naam, een Nederlandse naam zonder resultaat wordt één keer gezocht, een getypte zoekterm blijft letterlijk, "bacon", "lime" en "noodles" gaan onveranderd naar de winkel, *Liever biologisch*, en een eerdere keuze onder de Engelse naam.
+- `tests/test_offer_translate.py`: de zoekterm voor de winkel, namen die half vertaald zouden zijn, namen die ook in het Nederlands gewoon zijn (en bij de receptvoorstellen wel vertaald worden), en Nederlandse namen die niet veranderen.
+
+## v4.34.4
+
+*English summary: Two fixes for reading a recipe. The ingredients under a step are now a list with one ingredient per line, instead of one run of text with loose dots that stuck to the words and wrapped onto lines of their own on a phone. And a recipe from Mealie now always has a comma between the ingredient and its note (`150 g cheddar, geraspt`). Mealie joins them with only a space, so the comma was there when you changed the servings, but not at the original servings.*
+
+### Opgelost in 4.34.4
+
+Issues: [#379](https://github.com/helmerzNL/MealieShopper/issues/379) en [#380](https://github.com/helmerzNL/MealieShopper/issues/380).
+
+- **Ingrediënten bij een stap staan onder elkaar.** Onder een bereidingsstap stonden de ingrediënten achter elkaar met losse punten ertussen. Die punten plakten aan de tekst en kwamen op een telefoon soms alleen op een regel. Het is nu een lijst met een ingrediënt per regel en een dunne lijn erboven. Een schermlezer leest hem ook als lijst.
+- **Altijd een komma tussen ingrediënt en notitie.** Mealie plakt de notitie met alleen een spatie achter het ingrediënt (`150 g cheddar geraspt`). MealieShopper zette er alleen een komma tussen als je de porties had aangepast. Nu staat hij er altijd, in het weekmenu, bij Recepten zoeken, in de boodschappenlijst en voor je AI-assistent. Een notitie die met een haakje begint, krijgt geen komma (`400 g tomaten (cherry) uit blik`), ook niet bij andere porties. De aantallen blijven zoals Mealie ze toont.
+
+### Tests in 4.34.4
+
+- `tests/test_reported_bugs.py`: de ingrediënten bij een stap zijn losse regels zonder scheidingstekens, en een recept uit Mealie heeft bij de gewone porties dezelfde komma als bij andere porties, zowel in het weekmenu als bij Recepten zoeken. Het dieetfilter krijgt nog steeds de weergave van Mealie zelf.
+
+## v4.34.3
+
+*English summary: On installations that sync store orders (such as AH or Picnic) without ever having imported email order confirmations, the `imported_purchases` table does not exist yet. `shared_price_dirty._accounts_moved()` queried `imported_purchases` without checking if the table exists, causing `shared_price_dirty.refresh()` to fail with `no such table: imported_purchases` and leaving pending rows stuck in `shared_price_dirty`. It now checks `prices._tables(conn)` first and returns `False` when the table is absent.*
+
+### Opgelost in 4.34.3
+
+Issue: [#377](https://github.com/helmerzNL/MealieShopper/issues/377).
+
+- **Leesmodel voor prijsgeschiedenis zonder `imported_purchases`.** Op installaties met gekoppelde bestellingen (zoals AH of Picnic) waarop nooit e-mailbevestigingen zijn geïmporteerd, bestaat de tabel `imported_purchases` niet. `shared_price_dirty._accounts_moved()` controleert nu eerst via `prices._tables(conn)` of die tabel bestaat, zodat `shared_price_dirty.refresh()` niet meer faalt met `no such table: imported_purchases` en de rijen in `shared_price_dirty` weer gewoon leeglopen.
+
+### Tests in 4.34.3
+
+- `tests/test_reported_bugs.py`: een herhaalde synchronisatie van een AH-bestelling zonder tabel `imported_purchases` verwerkt de `accounts`-rij in `shared_price_dirty` zonder fouten en laat het leesmodel weer `ready` achter. De test faalt op 4.34.2.
+
+## v4.34.2
+
+*English summary: In Dutch recipes, `gehakt` and `gehakte` often mean chopped herbs, garlic, nuts or vegetables rather than minced meat. `recipe_diet` no longer classifies `gehakte`, chopping phrases such as `grof gehakt`, `fijn gehakt`, `, gehakt` or `(gehakt)`, `gehaktkruiden`, or a `gehakt` chopping note on a parsed Mealie food as meat (`Vlees`), while keeping minced meat (`300 g gehakt`, `rundergehakt`, `half-om-half gehakt`, `gehaktmix`, `gehaktschnitzel`, `gehaktballetjes`) and the full `display`/`originalText` of linked ingredients intact. Existing cached recipes recompute `derived` once after upgrading so previously added `Vlees` tags are cleaned up automatically.*
+
+### Opgelost in 4.34.2
+
+Issue: [#374](https://github.com/helmerzNL/MealieShopper/issues/374).
+
+- **Snijwijze "gehakt" en "gehakte" bij het dieetfilter.** In Nederlandse recepten staat `gehakt` of `gehakte` vaak als snijwijze bij kruiden, knoflook, noten of groente (`10 g verse koriander, grof gehakt`, `2 el gehakte peterselie`, of een losse notitie `gehakt` bij een Mealie-ingrediënt). `recipe_diet` onderscheidt die snijwijzen en `gehaktkruiden` nu van vleesgehakt, terwijl echt gehakt (ook `gehaktmix`, `gehaktschnitzel` en `half-om-half` met notitie `gehakt`) en de rest van `display` en `originalText` bij gekoppelde ingrediënten (zoals `1 runderbouillonblokje`) gewoon blijven meetellen.
+- **Eenmalige herberekening na de update.** Bestaande recepten in de cache krijgen via `derived_version` eenmalig een nieuwe `derived`-berekening bij de eerstvolgende ronde of zoekopdracht, zonder dat ze in Mealie hoeven te wijzigen. Een eerder door MealieShopper gezette tag `Vlees` die niet meer klopt, wordt daarbij automatisch weggehaald.
+
+### Tests in 4.34.2
+
+- `tests/test_reported_bugs.py`: snijwijzen met `gehakt(e)` en `gehaktkruiden` blijven veganistisch, echt gehakt (waaronder `gehaktmix`, `gehaktschnitzel` en `half-om-half` met notitie `gehakt`) blijft `vlees`, `display` en `originalText` van gekoppelde ingrediënten blijven meetellen (`1 runderbouillonblokje`), en bestaande cache-rijen van vóór deze versie herberekenen `derived` één keer en ruimen de tag `Vlees` op.
 
 ## v4.34.1
 
