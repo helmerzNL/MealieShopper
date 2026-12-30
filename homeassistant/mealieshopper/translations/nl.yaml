@@ -11,6 +11,9 @@ configuration:
   auth_secret:
     name: Geheim
     description: Een lange, vaste, willekeurige waarde (bijvoorbeeld uit openssl rand -hex 32) die je koppelingen versleutelt en sessies ondertekent. Optioneel; zonder maakt de app zelf secret.key in de data-map, die Home Assistant meeneemt in back-ups. Verander het niet achteraf.
+  require_https:
+    name: Alleen HTTPS
+    description: Aan = een verzoek over http wordt geweigerd. Zet dit pas aan als je MealieShopper via een reverse proxy met HTTPS opent; http://<adres>:5959 en de knop Webinterface openen werken dan niet meer. Standaard uit.
   anthropic_api_key:
     name: Claude API-sleutel
     description: Optioneel. Laat Claude de matches tussen ingrediënten en aanbiedingen beoordelen.

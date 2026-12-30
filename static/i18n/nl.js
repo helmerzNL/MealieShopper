@@ -52,6 +52,8 @@ I18N.add("nl", {
   "common.help": "Hoe werkt dit?",
   "common.or": "of",
   "gate.passkey": "Inloggen met passkey",
+  "http.notice": "Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).",
+  "mealie.http_notice": "Dit Mealie-adres begint met http:// en ligt buiten je eigen netwerk: het API-token gaat er onversleuteld heen. Gebruik het https-adres van je Mealie als dat er is.",
   "ob.progress_label": "Voortgang",
   "brand.tagline": "Van recept naar geregeld.",
   "brand.home": "Naar het startscherm",

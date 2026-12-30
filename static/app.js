@@ -336,6 +336,18 @@ function webauthnUnavailableReason() {
   return "";
 }
 
+// Komt de pagina over http van een andere machine? Dan staat er bij het inloggen en bij Beveiliging een korte melding, zonder iets
+// tegen te houden. De browser weet dit zelf: een reverse proxy die het schema niet doorgeeft, zou de server hier laten vergissen.
+function openedOverHttp(location = window.location) {
+  const host = location.hostname.replace(/^\[|\]$/g, "");
+  const local = host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d+){3}$/.test(host);
+  return location.protocol === "http:" && !local;
+}
+
+document.querySelectorAll("[data-http-notice]").forEach((notice) => {
+  notice.hidden = !openedOverHttp();
+});
+
 function publicKeyCredentialToJSON(credential) {
   return {
     id: credential.id,
@@ -2263,6 +2275,8 @@ function renderMealieStatus(data, { verified = false } = {}) {
     loadMealPlan();
   }
   $("#mealie-unlink").hidden = data.source !== "ui";
+  const httpNotice = $("#mealie-http-notice");
+  if (httpNotice) httpNotice.hidden = !(data.configured && data.plainPublicUrl);
   const source = $("#mealie-source");
   source.hidden = data.source !== "env";
   source.textContent =

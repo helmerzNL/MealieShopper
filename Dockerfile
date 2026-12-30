@@ -53,7 +53,10 @@ RUN python -m compileall -q mealieshopper run.py docker-entrypoint.py && mkdir -
 
 EXPOSE 8000
 
-# De entrypoint zet de opties van de Home Assistant-add-on om in omgevingsvariabelen (buiten Home Assistant doet hij niets).
+# De entrypoint zet de opties van de Home Assistant-add-on om in omgevingsvariabelen, maakt de data-map van een gewone gebruiker
+# (PUID en PGID) en start de server als die gebruiker. Daarom staat hier geen USER: dat zou een data-map van root, zoals elke
+# installatie van voor deze stap die heeft, onbruikbaar maken. Hij vervangt zichzelf (exec), dus de signalen en de exitcode zijn
+# die van de server.
 ENTRYPOINT ["python", "/app/docker-entrypoint.py"]
 # Een hypercorn-proces met een asyncio-eventloop bedient alles: een trage winkel of productfoto houdt de rest niet vast.
 # `--workers 0`: de app draait in dit proces zelf, met de signal handlers van hypercorn. SIGTERM (`docker stop`, de herstart

@@ -32,6 +32,7 @@ import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
 import test_boot_js  # echte functies uit app.js in Node
 import test_cook_step_links  # als module: een recept in Mealie en zijn opzet
+import test_hardening_deploy  # idem: het startpunt van de container en de opzet met inloggen
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -3505,7 +3506,7 @@ class SignInTest20261230(test_users.UsersTestCase):
 
 class FirstRunTest20261230(AuthPasswordTestCase):
     async def test_2026_12_30_a_public_address_needs_the_setup_code(self) -> None:
-        """De eerste bezoeker van een nieuwe installatie mocht vanaf elk adres de beheerder worden."""
+        """Een nieuwe installatie instellen vraagt vanaf een openbaar adres de installatiecode."""
         body = {"username": "admin", "password": PASSWORD}
         away = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "203.0.113.9"})
         self.assertEqual(away.status_code, 403)
@@ -3582,3 +3583,32 @@ class HardeningWebTest(AppTestCase):
 
     async def test_2026_12_30_the_invitation_says_the_household_shares_the_links(self) -> None:
         self.assertIn('data-i18n="users.invite_shared"', (await self.client.get("/")).text)
+
+
+class DeploymentTest(test_hardening_deploy.AuthPasswordTestCase):
+    """Meldingen van 30 december 2026 over de uitrol: alleen https, `secret.key` en de gebruiker van de container."""
+
+    async def test_2026_12_30_http_can_be_switched_off(self) -> None:
+        self.assertEqual((await self.client.get("/api/auth/status")).status_code, 200, "http in het eigen netwerk blijft werken")
+        with mock.patch.dict(os.environ, {"MEALIESHOPPER_REQUIRE_HTTPS": "true"}):
+            self.assertEqual((await self.setup_password()).status_code, 403)
+            self.assertEqual((await self.client.get("/healthz")).status_code, 200)
+            reply = await self.client.get("/api/auth/status", headers=test_hardening_deploy.TLS)
+            self.assertEqual((reply.status_code, reply.headers["Strict-Transport-Security"]), (200, "max-age=2592000"))
+
+    async def test_2026_12_30_the_rights_of_an_existing_secret_key_are_tightened(self) -> None:
+        with mock.patch.dict(os.environ, {"MEALIESHOPPER_AUTH_SECRET": ""}):
+            path = auth.data_dir() / "secret.key"
+            path.write_text("ab" * 32, encoding="ascii")
+            path.chmod(0o644)
+            auth._master_secrets.clear()
+            self.addCleanup(auth._master_secrets.clear)
+            self.assertEqual(await auth.master_secret(), "ab" * 32)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_2026_12_30_the_container_gives_up_root(self) -> None:
+        entrypoint = test_hardening_deploy.entrypoint
+        with mock.patch.object(entrypoint, "leave_root") as leave, mock.patch.object(entrypoint.os, "execvp") as start:
+            start.side_effect = lambda *_: self.assertTrue(leave.called, "voor het starten van de server")
+            entrypoint.main(["docker-entrypoint.py", "hypercorn", "run:app"])
+        start.assert_called_once()

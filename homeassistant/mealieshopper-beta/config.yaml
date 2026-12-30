@@ -25,6 +25,7 @@ schema:
   mealie_api_token: password?
   public_base_url: url?
   auth_secret: password?
+  require_https: bool?
   anthropic_api_key: password?
   openai_api_key: password?
   anthropic_base_url: url?

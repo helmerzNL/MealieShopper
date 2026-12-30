@@ -11,6 +11,9 @@ configuration:
   auth_secret:
     name: Secret
     description: A long, fixed, random value (for example from openssl rand -hex 32) that encrypts your links and signs sessions. Optional; without it the app creates secret.key in its data folder, which Home Assistant includes in backups. Do not change it afterwards.
+  require_https:
+    name: HTTPS only
+    description: On = a request over http is refused. Only turn this on when you open MealieShopper through a reverse proxy with HTTPS; http://<address>:5959 and the Open web UI button no longer work then. Off by default.
   anthropic_api_key:
     name: Claude API key
     description: Optional. Lets Claude review the matches between ingredients and offers.

@@ -791,6 +791,62 @@ Je kunt MealieShopper in een frame op een andere pagina tonen, bijvoorbeeld met 
 
 Open je je dashboard op meer adressen (een IP-adres, een naam en een adres van buiten), zet ze er dan allemaal in.
 
+### HTTPS voor MealieShopper
+
+MealieShopper spreekt zelf alleen http. In je eigen netwerk (`http://<ip>:5959`) kun je zo inloggen; bij het inloggen en onder Profiel, Beveiliging staat dan een korte melding dat wat je invult onversleuteld over het netwerk gaat. Open je de app ook buitenshuis, zet er dan een reverse proxy met een certificaat voor:
+
+1. Zorg voor een domeinnaam die naar je proxy wijst, bijvoorbeeld `mealieshopper.example.nl`.
+2. Maak in Nginx Proxy Manager een *Proxy Host* naar het adres van je server op poort `5959` (schema `http`), kies onder *SSL* een certificaat van Let's Encrypt en zet *Force SSL* aan. SWAG en een tunnel van Cloudflare werken net zo. Met een eigen nginx geef je de headers zelf door:
+
+```nginx
+location / {
+    proxy_pass http://192.168.1.20:5959;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+3. Open `https://mealieshopper.example.nl`, log in en kijk of de melding over http weg is. Vul het adres in als `MEALIESHOPPER_PUBLIC_BASE_URL`, en voor passkeys `RP_ID` en `RP_ORIGINS`.
+4. Wil je dat http helemaal niet meer werkt, zet dan `MEALIESHOPPER_REQUIRE_HTTPS=true` (in de add-on: *Alleen HTTPS*) en start de container opnieuw.
+
+Met `MEALIESHOPPER_REQUIRE_HTTPS=true`:
+
+- krijgt elk verzoek over http een weigering met uitleg: de pagina's, het inloggen, uitnodigingen, de API, OAuth en MCP. Ook `http://<ip>:5959` werkt dan niet meer. Alleen `/healthz` blijft open, voor de controle door Docker, Home Assistant of je proxy;
+- mag alleen de machine zelf nog over http (`localhost` in de container, of zonder Docker). Via een poort van Docker telt `localhost` op de host niet als dezelfde machine;
+- krijgt de sessiecookie altijd het kenmerk Secure;
+- stuurt de app over HTTPS de header `Strict-Transport-Security: max-age=2592000`. De browser gebruikt voor deze hostnaam dan dertig dagen alleen HTTPS, op elke poort. Draait er op dezelfde hostnaam nog iets over http, geef MealieShopper dan een eigen naam.
+
+Krijg je de weigering ook via HTTPS, dan stuurt je proxy de header `X-Forwarded-Proto: https` niet mee. Zet de variabele weer op `false`, herstart, en pas eerst de proxy aan.
+
+Ook het adres van Mealie mag met `http://` beginnen, bijvoorbeeld `http://mealie:9000` of een adres in je eigen netwerk. Ligt een http-adres daarbuiten, dan staat er bij Instellingen, Koppelen, Mealie een melding: het API-token gaat er dan onversleuteld heen.
+
+### De sleutel buiten de data-map
+
+Je koppelingen (Mealie, de winkels, AI-sleutels) en het geheim van de tweestapsverificatie staan versleuteld in `auth.sqlite3`. De sleutel volgt uit `secret.key`, dat standaard in dezelfde map staat. Wie een kopie van de hele data-map heeft, heeft dus allebei, en kan er ook een geldige sessie mee maken. Het back-upbestand dat je in de app maakt, bevat de sleutel nooit.
+
+Wil je ze scheiden, zet de sleutel dan in `MEALIESHOPPER_AUTH_SECRET`, buiten de data-map (`.env.unraid`, een secret manager):
+
+- **Nieuwe installatie:** kies een lange, willekeurige waarde (`openssl rand -hex 32`) voor de eerste start. De app maakt dan geen `secret.key`.
+- **Bestaande installatie:** gebruik de inhoud van `secret.key` als waarde. Alles blijft dan werken en niemand wordt uitgelogd:
+
+  ```bash
+  docker exec mealieshopper cat /data/secret.key
+  ```
+
+  Zet die waarde in `MEALIESHOPPER_AUTH_SECRET`, maak de container opnieuw aan en controleer onder Instellingen, Koppelen of je koppelingen werken. Bewaar de waarde ook op een andere veilige plek en verwijder pas daarna `secret.key` uit de data-map. Kopieën van de data-map die je eerder maakte, bevatten de sleutel nog.
+
+**Een andere waarde op een bestaande installatie** neemt de app zonder vragen over, en dan:
+
+- is elke opgeslagen koppeling onleesbaar en staat ze op "niet gekoppeld": Mealie, de winkels, de AI-sleutels en het clientgeheim van OIDC vul je opnieuw in;
+- is iedereen uitgelogd. Wachtwoorden en passkeys werken nog, maar de code uit een authenticator-app niet meer: log dan in met een herstelcode en stel tweestapsverificatie opnieuw in;
+- blijven gekoppelde AI-apps werken, en vraagt de app voor de meldingen van kooktimers een nieuw abonnement aan.
+
+De app verwijdert `secret.key` en de oude gegevens niet. Haal je de variabele weer weg voordat je opnieuw koppelt, dan werkt alles weer als eerst.
+
+In de Home Assistant-add-on staat de optie *Geheim* zelf ook in de data-map (`options.json`) en in de back-ups van Home Assistant. Daar scheidt hij de sleutel dus niet van de database.
+
 ### Inloggen via OIDC
 
 OIDC laat bestaande gebruikers inloggen via bijvoorbeeld **Pocket ID**, **Authentik** of **Keycloak**. Het is optioneel en staat standaard uit. De beheerder kan alles via de interface instellen, ook in de Home Assistant-add-on; aanpassen van een `.env`-bestand is niet nodig.
@@ -962,13 +1018,29 @@ Onder **Instellingen, Systeem, Opschonen** zet je MealieShopper terug naar een n
 
 ## Problemen oplossen
 
-**Direct een `Internal Server Error`, of de auth-database is niet bereikbaar.** Controleer of de appdata-map bestaat en schrijfbaar is, en of je compose de mount `"/mnt/user/appdata/mealieshopper:/data"` heeft. Op Unraid:
+**Direct een `Internal Server Error`, of de auth-database is niet bereikbaar.** Controleer of de appdata-map bestaat en schrijfbaar is, en of je compose de mount `"/mnt/user/appdata/mealieshopper:/data"` heeft. In het log van de container staat onder welke gebruiker de server draait; zie [De gebruiker van de container](#de-gebruiker-van-de-container). Op Unraid:
 
 ```bash
 mkdir -p /mnt/user/appdata/mealieshopper
 chown -R nobody:users /mnt/user/appdata/mealieshopper
 chmod -R ug+rwX /mnt/user/appdata/mealieshopper
 ```
+
+### De gebruiker van de container
+
+De container start als root, maakt de data-map van een gewone gebruiker en start daarna de server als die gebruiker. Je hoeft hiervoor niets te doen, ook niet met een data-map van een oudere versie. Welke gebruiker het wordt:
+
+1. `PUID` en `PGID`, als je die instelt;
+2. anders de eigenaar die de data-map al heeft, als dat niet root is;
+3. anders `99:100`. Dat is `nobody:users` op Unraid; op andere systemen hoort 99 meestal bij geen enkel account.
+
+Het log zegt welke het is geworden: `de server draait als gebruiker 99:100`. De eerste start wijzigt de eigenaar van alles in de data-map; daarna kijkt hij alleen of er iets veranderd is. Alleen de data-map verandert, `options.json` van Home Assistant niet, en symlinks worden niet gevolgd.
+
+Wil je op de host zelf bij de bestanden, zet dan `PUID` en `PGID` op je eigen nummers (`id -u` en `id -g`). `secret.key` is alleen leesbaar voor deze gebruiker en root.
+
+De server blijft root, met een regel in het log, als de container niet van gebruiker mag wisselen (`cap_drop: ALL`) of als die gebruiker niet in de data-map kan schrijven (bijvoorbeeld een NFS-share met `root_squash`). Dat werkt zoals in oudere versies. Bij rootless Docker, `userns-remap` en een unprivileged LXC is root in de container al een gewone gebruiker op de host: daar blijft het zo, tenzij je `PUID` zet. Met `PUID=0` kies je zelf voor root, en met `--user` (of `user:` in compose) verandert er niets: dan draait alles als de gebruiker die je opgeeft.
+
+### Veelvoorkomende problemen
 
 **De app is traag.** Zet `MEALIESHOPPER_TELEMETRY=true` in de omgeving van de container en start hem opnieuw. Elk antwoord krijgt dan de header `Server-Timing`, die de browser toont bij Netwerk, Timing: `total` is de tijd tot het antwoord begon, `db` de tijd in de database en `gzip` het verpakken. Een aanvraag van een halve seconde of langer komt in het log van de container als `Trage aanvraag`, met de traagste query erbij. De regel `De event loop stond ... ms stil` komt bij elke stilstand van 100 ms of langer: de app rekende zelf zo lang en elke andere aanvraag wachtte daarop. De regel noemt de aanvragen die toen liepen en de functie en de regel die de event loop vasthield (bijvoorbeeld `prices.py:1040 _catalogue`), binnenste eerst. Als beheerder zie je op `/api/telemetry` de cijfers per route sinds de start: het aantal, het gemiddelde, de mediaan, het 95e percentiel en de langste.
 

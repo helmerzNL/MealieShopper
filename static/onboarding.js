@@ -171,15 +171,18 @@ function obAuthChoose(body, status) {
       <button class="button${primary ? "" : " button--secondary"}" type="button" data-ob-action="go-password">${escapeHtml(t("ob.password.button"))}</button>
     </article>`;
   const welcome = `<p>${escapeHtml(t("ob.welcome"))}</p>`;
+  const httpNotice = openedOverHttp() ? `<div class="message info ob-note">${escapeHtml(t("http.notice"))}</div>` : "";
   body.innerHTML = status.passkeyAvailable
     ? `
       ${welcome}
       ${obEnvironmentNote()}
+      ${httpNotice}
       <p>${escapeHtml(t("ob.choose.domain"))}</p>
       <div class="ob-options">${passkey}${password(false)}</div>`
     : `
       ${welcome}
       ${obEnvironmentNote()}
+      ${httpNotice}
       <div class="message warning ob-note">
         <strong>${escapeHtml(t("ob.nopasskey.title"))}</strong>
         ${escapeHtml(status.passkeyUnavailableReason || "")}

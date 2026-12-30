@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import ah, auth, error_message, http_client, ingredients, jumbo, jumbo_recipes, nutrition
+from . import ah, auth, error_message, http_client, ingredients, jumbo, jumbo_recipes, nutrition, urls
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -74,6 +74,16 @@ def normalize_url(value: Any) -> str:
     if path.endswith("/api"):
         path = path[: -len("/api")]
     return f"{parsed.scheme}://{parsed.netloc}{path}"
+
+
+def plain_public_url(url: str) -> bool:
+    """Een http-adres buiten het eigen netwerk: het token gaat dan leesbaar over het internet. Alleen voor de melding bij de
+    koppeling. Op je eigen netwerk (een IP-adres, `mealie`, `.local`) is http gewoon goed."""
+    try:
+        parsed = urlparse(url)
+        return parsed.scheme == "http" and bool(parsed.hostname) and not urls.private_host(str(parsed.hostname))
+    except ValueError:
+        return False
 
 
 _db_warned = False
@@ -198,6 +208,7 @@ async def status(verify: bool = False) -> dict[str, Any]:
         "configured": bool(url and token),
         "url": url,
         "source": source,
+        "plainPublicUrl": plain_public_url(url),
     }
     if verify and result["configured"]:
         result["verified"] = True

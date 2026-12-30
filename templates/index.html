@@ -133,6 +133,7 @@
         <p class="auth-card__tagline" data-i18n="brand.tagline">Van recept naar geregeld.</p>
         <h2 id="auth-title" data-i18n="gate.title.login">Inloggen</h2>
         <p id="auth-description" class="muted"></p>
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div id="auth-message" role="alert"></div>
         <form class="auth-form" id="login-form" hidden>
           <label class="field">
@@ -173,6 +174,7 @@
         <img class="brand-mark brand-mark--large" src="{{ url_for('static', filename='brand/mark.svg') }}" alt="" width="64" height="64">
         <h2 id="invite-title" tabindex="-1"></h2>
         <p id="invite-description" class="muted"></p>
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div id="invite-message" role="alert"></div>
         <form class="auth-form" id="invite-form" autocomplete="off" hidden>
           <label class="field">
@@ -1669,6 +1671,7 @@
         </div>
 
         <div id="profile-security" class="subpanel">
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div class="box" id="oidc-profile-box">
           <h2 data-i18n="oidc.title">Inloggen via OIDC</h2>
           <p class="muted" data-i18n="oidc.profile_help">Koppel je eigen account bij de inlogprovider. Je wachtwoord of passkey blijft beschikbaar als noodtoegang.</p>
@@ -1796,6 +1799,7 @@
           <h2 class="fold__title"><button type="button" class="fold__toggle" id="mealie-login-toggle" aria-expanded="true" aria-controls="mealie-login-body"><span data-i18n="link.mealie">Mealie</span><svg class="fold__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button></h2>
           <div class="fold__body" id="mealie-login-body">
             <p class="muted" id="mealie-source" hidden></p>
+            <p class="message info" id="mealie-http-notice" hidden data-i18n="mealie.http_notice">Dit Mealie-adres begint met http:// en ligt buiten je eigen netwerk: het API-token gaat er onversleuteld heen. Gebruik het https-adres van je Mealie als dat er is.</p>
             <p class="muted" data-i18n="mealie.intro">MealieShopper leest en plant je weekmenu in Mealie, haalt je recepten op en zet geïmporteerde recepten daar neer. Vul het adres van je Mealie in en plak een API-token.</p>
   <ol class="steps">
               <li data-i18n-html="mealie.step1">Open Mealie en ga naar je profiel, onderdeel <strong>API-tokens</strong>.</li>

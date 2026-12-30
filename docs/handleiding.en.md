@@ -791,6 +791,62 @@ You can show MealieShopper in a frame on another page, for example with the webp
 
 If you open your dashboard at more than one address (an IP address, a name and an address from outside), list them all.
 
+### HTTPS for MealieShopper
+
+MealieShopper itself only speaks http. On your own network (`http://<ip>:5959`) you can log in like that; the login page and Profile, Security then show a short notice that what you enter travels the network unencrypted. If you also open the app away from home, put a reverse proxy with a certificate in front of it:
+
+1. Get a domain name that points to your proxy, for example `mealieshopper.example.com`.
+2. In Nginx Proxy Manager, create a *Proxy Host* to the address of your server on port `5959` (scheme `http`), choose a Let's Encrypt certificate under *SSL* and turn on *Force SSL*. SWAG and a Cloudflare tunnel work the same way. With your own nginx you pass the headers yourself:
+
+```nginx
+location / {
+    proxy_pass http://192.168.1.20:5959;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+3. Open `https://mealieshopper.example.com`, log in and check that the notice about http is gone. Set the address as `MEALIESHOPPER_PUBLIC_BASE_URL`, and for passkeys `RP_ID` and `RP_ORIGINS`.
+4. If http should no longer work at all, set `MEALIESHOPPER_REQUIRE_HTTPS=true` (in the add-on: *HTTPS only*) and restart the container.
+
+With `MEALIESHOPPER_REQUIRE_HTTPS=true`:
+
+- every request over http is refused with an explanation: the pages, logging in, invitations, the API, OAuth and MCP. `http://<ip>:5959` no longer works either. Only `/healthz` stays open, for the check by Docker, Home Assistant or your proxy;
+- only the machine itself may still use http (`localhost` inside the container, or without Docker). Through a port published by Docker, `localhost` on the host does not count as the same machine;
+- the session cookie always gets the Secure attribute;
+- over HTTPS the app sends the header `Strict-Transport-Security: max-age=2592000`. For thirty days the browser then only uses HTTPS for this host name, on every port. If something else runs over http on the same host name, give MealieShopper a name of its own.
+
+If you get the refusal over HTTPS too, your proxy does not send the header `X-Forwarded-Proto: https`. Set the variable back to `false`, restart, and fix the proxy first.
+
+The address of Mealie may start with `http://` too, for example `http://mealie:9000` or an address on your own network. If an http address is outside it, Settings, Link, Mealie shows a notice: the API token is then sent to it unencrypted.
+
+### The key outside the data folder
+
+Your links (Mealie, the stores, AI keys) and the secret of two-step verification are stored encrypted in `auth.sqlite3`. The key follows from `secret.key`, which is in the same folder by default. So whoever has a copy of the whole data folder has both, and can also make a valid session with it. The backup file you make in the app never holds the key.
+
+To keep them apart, put the key in `MEALIESHOPPER_AUTH_SECRET`, outside the data folder (`.env.unraid`, a secret manager):
+
+- **New installation:** choose a long, random value (`openssl rand -hex 32`) before the first start. The app then makes no `secret.key`.
+- **Existing installation:** use the contents of `secret.key` as the value. Everything keeps working and nobody is signed out:
+
+  ```bash
+  docker exec mealieshopper cat /data/secret.key
+  ```
+
+  Put that value in `MEALIESHOPPER_AUTH_SECRET`, recreate the container and check under Settings, Link that your links work. Keep the value in another safe place too, and only then delete `secret.key` from the data folder. Copies of the data folder you made earlier still hold the key.
+
+**Any other value on an existing installation** is taken over without a question, and then:
+
+- every stored link is unreadable and shows as "not linked": you enter Mealie, the stores, the AI keys and the client secret of OIDC again;
+- everyone is signed out. Passwords and passkeys still work, but the code from an authenticator app does not: log in with a recovery code and set up two-step verification again;
+- linked AI apps keep working, and the app requests a new subscription for the cooking timer notifications.
+
+The app does not delete `secret.key` or the old data. If you remove the variable again before you link anew, everything works as before.
+
+In the Home Assistant add-on the *Secret* option is itself stored in the data folder (`options.json`) and in Home Assistant's backups. There it does not separate the key from the database.
+
 ### Signing in with OIDC
 
 OIDC lets existing users sign in through **Pocket ID**, **Authentik** or **Keycloak**, for example. It is optional and off by default. The administrator can configure everything through the interface, including in the Home Assistant add-on; editing an `.env` file is not required.
@@ -962,13 +1018,29 @@ Under **Settings, System, Clean-up** you reset MealieShopper to a fresh installa
 
 ## Troubleshooting
 
-**An `Internal Server Error` right away, or the auth database can't be reached.** Check that the appdata folder exists and is writable, and that your compose has the mount `"/mnt/user/appdata/mealieshopper:/data"`. On Unraid:
+**An `Internal Server Error` right away, or the auth database can't be reached.** Check that the appdata folder exists and is writable, and that your compose has the mount `"/mnt/user/appdata/mealieshopper:/data"`. The container log says which user the server runs as; see [The user of the container](#the-user-of-the-container). On Unraid:
 
 ```bash
 mkdir -p /mnt/user/appdata/mealieshopper
 chown -R nobody:users /mnt/user/appdata/mealieshopper
 chmod -R ug+rwX /mnt/user/appdata/mealieshopper
 ```
+
+### The user of the container
+
+The container starts as root, gives the data folder to an ordinary user and then starts the server as that user. You don't have to do anything for this, also not with a data folder from an older version. Which user it becomes:
+
+1. `PUID` and `PGID`, if you set them;
+2. otherwise the owner the data folder already has, if that is not root;
+3. otherwise `99:100`. That is `nobody:users` on Unraid; on other systems 99 usually belongs to no account at all.
+
+The log says which one it is: `the server runs as user 99:100`. The first start changes the owner of everything in the data folder; after that it only looks whether something changed. Only the data folder changes, not Home Assistant's `options.json`, and symlinks are not followed.
+
+To reach the files on the host yourself, set `PUID` and `PGID` to your own numbers (`id -u` and `id -g`). `secret.key` is only readable by this user and root.
+
+The server stays root, with a line in the log, if the container may not switch users (`cap_drop: ALL`) or if that user can't write to the data folder (for example an NFS share with `root_squash`). That works as in older versions. With rootless Docker, `userns-remap` and an unprivileged LXC, root in the container already is an ordinary user on the host: there it stays that way unless you set `PUID`. With `PUID=0` you choose root yourself, and with `--user` (or `user:` in compose) nothing changes: everything then runs as the user you give.
+
+### Common problems
 
 **The app is slow.** Set `MEALIESHOPPER_TELEMETRY=true` in the environment of the container and restart it. Every answer then carries the `Server-Timing` header, which the browser shows under Network, Timing: `total` is the time until the answer began, `db` the time in the database and `gzip` the compression. A request of half a second or longer is written to the container log as `Trage aanvraag` (slow request), with its slowest query. The line `De event loop stond ... ms stil` (the event loop stood still) appears for every stall of 100 ms or longer: the app itself was computing for that long while every other request waited. The line names the requests that were running and the function and line that held the event loop (for example `prices.py:1040 _catalogue`), innermost first. As the admin you see the numbers per route since the start at `/api/telemetry`: the count, the mean, the median, the 95th percentile and the longest.
 

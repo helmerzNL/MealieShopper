@@ -24,7 +24,7 @@ from quart import Quart, g, jsonify, make_response, request
 from webauthn import verify_authentication_response, verify_registration_response
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 
-from . import readers, request_body, telemetry
+from . import https_policy, readers, request_body, secret_file, telemetry
 from .i18n import tr
 
 OWNER_ID = "owner"  # de eerste gebruiker is de beheerder; alle anderen zijn gewone gebruikers
@@ -174,13 +174,10 @@ async def master_secret() -> str:
     if not secret:
         data_dir().mkdir(parents=True, exist_ok=True)
         secret = secrets.token_hex(32)
-        try:
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:  # een andere werker was ons voor
+        if not await asyncio.to_thread(secret_file.create, path, secret):  # een andere werker was ons voor
             secret = await _read_secret_file(path, wait=True)
-        else:
-            with os.fdopen(descriptor, "w", encoding="ascii") as handle:
-                handle.write(secret)
+    else:
+        secret_file.tighten(path)
     if len(secret) < 32:
         raise RuntimeError(
             f"{path} is onleesbaar of onvolledig. Herstel het bestand uit een back-up; zonder dat bestand "
@@ -1063,7 +1060,7 @@ def set_session_cookie(response: Any, token: str) -> None:
         token,
         max_age=session_max_age_seconds(),
         httponly=True,
-        secure=request_is_secure(),
+        secure=https_policy.required() or request_is_secure(),
         samesite="Lax",
         path="/",
     )
@@ -1094,7 +1091,7 @@ async def renew_session_cookie(response: Any) -> Any:
 
 async def clear_cookie_response(payload: dict[str, Any]):
     result = await make_response(jsonify(payload))
-    result.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=request_is_secure(), samesite="Lax")
+    result.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=https_policy.required() or request_is_secure(), samesite="Lax")
     return result
 
 

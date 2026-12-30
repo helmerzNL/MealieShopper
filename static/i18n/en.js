@@ -52,6 +52,8 @@ I18N.add("en", {
   "common.help": "How does this work?",
   "common.or": "or",
   "gate.passkey": "Log in with a passkey",
+  "http.notice": "Over http your password travels the network unencrypted. Outside your own network, use https (see the user guide).",
+  "mealie.http_notice": "This Mealie address starts with http:// and is outside your own network: the API token is sent to it unencrypted. Use the https address of your Mealie if it has one.",
   "ob.progress_label": "Progress",
   "brand.tagline": "From recipe to sorted.",
   "brand.home": "Go to the start screen",

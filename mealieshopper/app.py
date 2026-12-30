@@ -45,6 +45,7 @@ from . import (
     gc_watch,
     hellofresh,
     http_client,
+    https_policy,
     image_cache,
     jumbo,
     jumbo_explore,
@@ -215,6 +216,7 @@ def create_app() -> Quart:
     app.asgi_app = ForwardedHeaders(FinishAfterDisconnect(app.asgi_app))  # type: ignore[method-assign]
     # Met MEALIESHOPPER_TELEMETRY: de duur van elke aanvraag, buiten om de rest heen en voor de eerste before_request (telemetry.py).
     telemetry.register(app)
+    https_policy.register(app)  # MEALIESHOPPER_REQUIRE_HTTPS: weigert http, voor elke andere controle
 
     @app.before_request
     async def _shared_foreground_start() -> None:

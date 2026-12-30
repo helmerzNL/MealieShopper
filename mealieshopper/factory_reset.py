@@ -23,7 +23,7 @@ from pathlib import Path
 
 from quart import Quart, jsonify
 
-from . import audit, auth, auth_password, backup, price_archive, request_body, shared_prices
+from . import audit, auth, auth_password, backup, price_archive, request_body, secret_file, shared_prices
 from .i18n import tr
 
 CONFIRM_PHRASE = "RESET"
@@ -35,7 +35,7 @@ DATA_FILES = tuple(f"auth.sqlite3{suffix}" for suffix in ("", "-wal", "-shm", "-
 # Wat de app klaarzet naast de database: een upload in stukken (`<voorvoegsel><token>.part`, uploads.py), het bestand dat nog
 # gecontroleerd wordt en wat op bevestiging wacht (`.upload`, `.rows`, en een `.job` als het proces hard stopte). Daar staan
 # gegevens in, dus de reset haalt ze weg. Elk soort heeft zijn eigen voorvoegsel; een nieuw soort hoort hier bij (#276).
-STAGED_PREFIXES = (backup.STAGE_PREFIX, price_archive.STAGE_PREFIX)
+STAGED_PREFIXES = (backup.STAGE_PREFIX, price_archive.STAGE_PREFIX, secret_file.STAGE_PREFIX)
 
 
 def restart_supported() -> bool:

@@ -83,7 +83,6 @@ BLOCKING_IN_ASYNC: frozenset[str] = frozenset(
 
 # Een bestand openen in een `async def` mag alleen hier, met de reden.
 OPEN_IN_ASYNC_ALLOWED: dict[tuple[str, str], str] = {
-    ("auth.py", "master_secret"): "een keer `secret.key` aanmaken (64 tekens), alleen als die er nog niet is",
     ("backup.py", "stage"): "het geüploade bestand in stukken van hoogstens een paar MB naar de lokale schijf schrijven",
     ("backup.py", "backup_create"): "de gemaakte back-up openen om hem te streamen naar de browser",
     ("price_archive.py", "stage"): "het geüploade archief in stukken van hoogstens een paar MB naar de lokale schijf schrijven",
