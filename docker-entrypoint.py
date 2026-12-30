@@ -43,6 +43,8 @@ OPTION_ENV = {
     "audit_retention_days": "MEALIESHOPPER_AUDIT_RETENTION_DAYS",
     "trusted_proxies": "MEALIESHOPPER_TRUSTED_PROXIES",
     "require_https": "MEALIESHOPPER_REQUIRE_HTTPS",
+    "frame_ancestors": "MEALIESHOPPER_FRAME_ANCESTORS",
+    "allow_local_imports": "MEALIESHOPPER_ALLOW_LOCAL_IMPORTS",
     "rp_id": "RP_ID",
     "rp_origins": "RP_ORIGINS",
     "rp_name": "RP_NAME",

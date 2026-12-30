@@ -50,6 +50,12 @@ configuration:
   trusted_proxies:
     name: Vertrouwde reverse proxy
     description: Adres of netwerk van je reverse proxy, met komma's ertussen. Leeg vertrouwt elk privé-adres; alleen nodig bij een proxy op een openbaar adres of om het strenger te zetten.
+  frame_ancestors:
+    name: Pagina's die de app mogen inbedden
+    description: Adressen die MealieShopper in een frame mogen tonen, met spaties ertussen, bijvoorbeeld self http://homeassistant.local:8123. Leeg staat elke pagina toe.
+  allow_local_imports:
+    name: Recepten importeren van het eigen netwerk
+    description: Aan = een receptlink mag ook naar een site op je eigen netwerk wijzen. De gekoppelde Mealie heeft dit niet nodig. Standaard uit.
   rp_id:
     name: Hostnaam voor passkeys
     description: Alleen voor passkeys, met een eigen domeinnaam en HTTPS. Alleen de hostnaam, zonder schema of poort.

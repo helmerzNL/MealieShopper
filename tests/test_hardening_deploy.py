@@ -279,7 +279,9 @@ class RequireHttpsTest(AuthPasswordTestCase):
                 self.assertNotIn("Strict-Transport-Security", reply.headers, "HSTS over http telt niet")
             self.assertFalse(await auth.credentials_exist(), "er is niets ingesteld over http")
 
-            reply = await self.client.post("/api/auth/password", json={"username": "admin", "password": PASSWORD}, headers=TLS)
+            reply = await self.client.post(
+                "/api/auth/password", json={"username": "admin", "password": PASSWORD}, headers={**TLS, "X-Forwarded-For": "192.168.1.9"}
+            )
             self.assertEqual(reply.status_code, 200)
             self.assertIn("Secure", reply.headers["Set-Cookie"])
             self.assertEqual(reply.headers["Strict-Transport-Security"], "max-age=2592000")

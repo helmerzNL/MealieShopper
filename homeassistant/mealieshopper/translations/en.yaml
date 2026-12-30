@@ -50,6 +50,12 @@ configuration:
   trusted_proxies:
     name: Trusted reverse proxy
     description: Address or network of your reverse proxy, separated by commas. Empty trusts every private address; only needed for a proxy at a public address or to make it stricter.
+  frame_ancestors:
+    name: Pages that may embed the app
+    description: Addresses that may show MealieShopper in a frame, separated by spaces, for example self http://homeassistant.local:8123. Empty allows any page.
+  allow_local_imports:
+    name: Import recipes from your own network
+    description: On = a recipe link may also point to a site on your own network. The linked Mealie does not need this. Off by default.
   rp_id:
     name: Passkey host name
     description: Only for passkeys, with your own domain name and HTTPS. The host name only, without scheme or port.

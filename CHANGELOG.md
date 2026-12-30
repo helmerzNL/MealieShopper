@@ -2,6 +2,34 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.2
+
+*English summary: Tighter rules for signing in, linking and the container. Failed sign-in attempts by others no longer hold up a browser you signed in on before. A new installation that is set up from a public address asks for a setup code from the server log. Adding a way to sign in asks for confirmation if you signed in more than ten minutes ago, and deleting a passkey signs out your other devices. Forwarded headers only count from a trusted proxy (every private address by default). Recipe links are only fetched from the internet, unless you allow your own network. The container runs as an ordinary user (PUID/PGID). HTTPS can be made mandatory, and you can choose which pages may embed the app. We advise everyone to update. If your reverse proxy connects from a public address, set `MEALIESHOPPER_TRUSTED_PROXIES` first.*
+
+### Let op bij het bijwerken naar 4.35.2
+
+- **De container draait als gewone gebruiker.** Bij de eerste start krijgen de bestanden in de data-map een andere eigenaar: de eigenaar die de map al heeft, of `99:100` als die van root is. Kiezen kan met `PUID` en `PGID`; `PUID=0` houdt root. Lukt het wisselen niet, dan start de server zoals voorheen, met een regel in het log.
+- **Staat je reverse proxy op een openbaar adres**, zet dat dan in `MEALIESHOPPER_TRUSTED_PROXIES`. Een proxy op je eigen netwerk of in Docker werkt zonder instelling.
+- **Importeer je recepten van een site op je eigen netwerk**, zet dan `MEALIESHOPPER_ALLOW_LOCAL_IMPORTS=true`. Je gekoppelde Mealie mag gewoon op je eigen netwerk staan.
+
+### Beveiliging in 4.35.2
+
+- **Inloggen.** Mislukte pogingen van een ander houden een browser waarop je eerder inlogde niet meer op. Elke passkey-poging staat op zichzelf.
+- **Een inlogmanier toevoegen vraagt een bevestiging** als je langer dan tien minuten geleden inlogde. Een passkey verwijderen logt je andere apparaten en AI-apps uit.
+- **De eerste start.** Stel je een nieuwe installatie in vanaf een openbaar adres, dan vraagt de app de installatiecode uit het log van de server. Vanaf je eigen netwerk verandert er niets.
+- **AI-apps en OIDC.** Aanmelden is per adres begrensd, en een volle lijst maakt plaats door de oudste ongebruikte aanmelding te laten vallen.
+- **Recepten importeren** kijkt naar het adres achter de naam en naar elke doorverwijzing. Links uit recepten en winkels zijn alleen klikbaar als het een webadres is.
+- **Albert Heijn koppelen** begint altijd in de app. Een regel plakken werkt zoals altijd.
+- **Alleen HTTPS, als je dat wilt**, met `MEALIESHOPPER_REQUIRE_HTTPS=true`. Standaard uit; open je de app over http, dan staat er een korte melding bij het inloggen.
+- **Zelf bepalen welke pagina's de app inbedden** met `MEALIESHOPPER_FRAME_ANCESTORS`. Zonder die instelling verandert er niets voor je dashboard.
+- `secret.key` is alleen leesbaar voor de eigenaar. De handleiding beschrijft hoe je de sleutel buiten de data-map zet zonder opnieuw te koppelen.
+- Foutmeldingen over opslag en passkeys zijn algemener; de details staan in het log.
+- Bij het uitnodigen staat dat iedereen in het huishouden je koppelingen deelt.
+
+### Tests in 4.35.2
+
+- `tests/test_hardening_auth.py`, `tests/test_hardening_web.py` en `tests/test_hardening_deploy.py` (nieuw), en per onderdeel een test in `tests/test_reported_bugs.py`.
+
 ## v4.35.1
 
 *English summary: A security improvement for passkeys. A passkey can now be registered only once, as WebAuthn prescribes. If a passkey is already registered, MealieShopper says so, and an invitation stays valid so you can choose a different one. Existing passkeys keep working. We advise everyone who signs in with passkeys to update.*
