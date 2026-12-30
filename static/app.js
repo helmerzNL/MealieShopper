@@ -201,6 +201,7 @@ async function jsonFetch(url, options = {}) {
         : t("err.server", { status: response.status, hint: proxyHint })
     );
   }
+  if (/^\/api\/(?:ah|picnic|jumbo|crisp|offers)\//.test(String(url)) && typeof queueConnectorStatus === "function") queueConnectorStatus();
   if (!response.ok) {
     throw new Error(data.error || t("err.generic"));
   }
@@ -347,6 +348,7 @@ function renderAuthState() {
   const auth = state.auth || {};
   const onboardingBusy = typeof onboardingVisible === "function" && onboardingVisible();
   const authenticated = auth.authenticated || !auth.enabled;
+  if (typeof stopConnectorStatus === "function" && !authenticated) stopConnectorStatus();
   // Een nieuwe installatie (nog niets ingesteld) gaat via de installatiehulp, niet via deze inlogpagina.
   const inviteOpen = Boolean(state.invite);
   const showGate = !authenticated && !auth.setupRequired && !onboardingBusy && !inviteOpen;
@@ -467,6 +469,7 @@ function refreshLinkStatuses() {
   if (typeof refreshJumboStatus === "function") refreshJumboStatus();
   if (typeof refreshCrispStatus === "function") refreshCrispStatus();
   if (typeof startUpdateCheck === "function") startUpdateCheck();
+  if (typeof startConnectorStatus === "function") startConnectorStatus();
 }
 
 // De inlogstatus, en met toegang tot de app de koppelingen en het scherm uit het adres. De installatiehulp is openbaar en hangt
@@ -2748,11 +2751,10 @@ async function addOpenAhListToCart() {
   try {
     await flushQuantities();
     const data = await jsonFetch(`${itemsApi()}/lists/${encodeURIComponent(listId)}/cart`, { method: "POST" });
-    message(
-      "#ah-list-items-message",
-      t("list.cart_done", { name: data.name || t("list.default_title"), count: data.added, units: data.units, store: itemsStoreName() }),
-      "success"
-    );
+    const done = t("list.cart_done", { name: data.name || t("list.default_title"), count: data.added, units: data.units, store: itemsStoreName() });
+    // Jumbo: in een open bestelling die je aanpast (#367)? Dan zegt de melding welke; opslaan doe je op jumbo.com.
+    const amend = typeof jumboAmendNote === "function" ? jumboAmendNote(data.amendOrderId) : "";
+    message("#ah-list-items-message", amend ? `${done} ${amend}` : done, "success");
   } catch (error) {
     message("#ah-list-items-message", t("list.cart_failed", { error: error.message }));
   } finally {

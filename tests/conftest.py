@@ -27,7 +27,7 @@ os.environ.setdefault("MEALIESHOPPER_SHARED_PRICES", "false")
 import loop_watch
 import volume
 
-from mealieshopper import ah_orders, auth, prices
+from mealieshopper import ah_orders, auth, connector_status, prices
 from mealieshopper import app as app_module
 from mealieshopper.app import create_app
 
@@ -156,6 +156,7 @@ def fresh_auth_state() -> None:
     instelt en `auth.ensure_db()` aanroept, mag niet leunen op de vlag van een eerdere test.
     """
     auth.forget_runtime_state()
+    connector_status._outages.clear()
 
 
 @pytest.fixture(autouse=True)

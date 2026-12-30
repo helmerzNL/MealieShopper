@@ -24,9 +24,43 @@ async function refreshJumboStatus() {
   renderStoreChoice();
 }
 
-// ---- Het Jumbo-mandje in het tabblad Mandje (alleen lezen)
+// ---- Het Jumbo-mandje in het tabblad Mandje (alleen lezen), met je open bestellingen eronder (#367)
+// Pas je een open bestelling aan (de knop Aanpassen hier of op jumbo.com), dan is het actieve mandje dat van die bestelling en
+// gaat wat je via MealieShopper toevoegt naar die bestelling. Opslaan, of de bestelling zo laten, doe je op jumbo.com.
+const jumboBasket = { cart: null, openOrders: [], note: "" };
+
 async function showJumboBasket() {
-  const cart = await jsonFetch("/api/jumbo/cart");
+  const [cart, openOrders] = await Promise.all([
+    jsonFetch("/api/jumbo/cart"),
+    // De open bestellingen zijn een extraatje: het mandje blijft staan als ze niet te laden zijn.
+    jsonFetch("/api/jumbo/open-orders").then((data) => data.orders || [], () => []),
+  ]);
+  Object.assign(jumboBasket, { cart, openOrders, note: "" });
+  renderJumboBasket();
+}
+
+function jumboOpenOrdersHtml(amending) {
+  if (!jumboBasket.openOrders.length) return "";
+  const lines = jumboBasket.openOrders
+    .map((order) => {
+      const kind = { HOME_DELIVERY: t("jumbo.open.delivery"), COLLECTION: t("jumbo.open.pickup"), PICK_UP: t("jumbo.open.pickup") }[order.shoppingType];
+      const title = [dayLabel(order.deliveryDate) || t("orders.order_title", { id: order.id }), kind].filter(Boolean).join(" \u00b7 ");
+      const total = order.total != null ? escapeHtml(formatPrice(order.total)) : "";
+      const action =
+        amending === order.id
+          ? `<span class="badge badge--status-planned">${escapeHtml(t("jumbo.open.amending"))}</span>`
+          : `<button class="button button--secondary" type="button" data-jumbo-amend="${escapeHtml(order.id)}"${amending ? " disabled" : ""}>${escapeHtml(t("jumbo.open.amend"))}</button>`;
+      return `<li class="basket-line"><span class="basket-title">${escapeHtml(title)}</span><span></span><span class="basket-price">${total}</span>${action}</li>`;
+    })
+    .join("");
+  return `<div class="jumbo-open-orders"><strong>${escapeHtml(t("jumbo.open.title"))}</strong><ul class="basket-lines">${lines}</ul><p class="muted">${escapeHtml(t(amending ? "jumbo.open.hint_amending" : "jumbo.open.hint"))}</p></div>`;
+}
+
+function renderJumboBasket() {
+  const box = $("#basket-content");
+  if (!box || basketState.store !== "jumbo" || !jumboBasket.cart) return;
+  const cart = jumboBasket.cart;
+  const amending = cart.amendOrderId || "";
   const items = cart.items || [];
   const lines = items
     .map((item) => {
@@ -40,10 +74,34 @@ async function showJumboBasket() {
         [t("basket.stat.products"), cart.totalCount ? I18N.formatNumber(cart.totalCount) : ""],
       ])
     : "";
-  $("#basket-content").innerHTML = `
+  box.innerHTML = `
+    ${amending ? `<div class="message info" role="status">${escapeHtml(t("jumbo.amend.banner", { order: amending }))}</div>` : ""}
+    ${jumboBasket.note ? `<div class="message success" role="status">${escapeHtml(jumboBasket.note)}</div>` : ""}
     ${stats}
-    ${items.length ? `<ul class="basket-lines">${lines}</ul>` : `<p class="muted">${escapeHtml(t("basket.jumbo_empty"))}</p>`}
-    <p class="muted">${escapeHtml(t("basket.jumbo_hint"))}</p>`;
+    ${items.length ? `<ul class="basket-lines">${lines}</ul>` : `<p class="muted">${escapeHtml(t(amending ? "jumbo.amend.empty" : "basket.jumbo_empty"))}</p>`}
+    <p class="muted">${escapeHtml(t(amending ? "jumbo.amend.hint" : "basket.jumbo_hint"))}</p>
+    ${jumboOpenOrdersHtml(amending)}`;
+  box.querySelectorAll("[data-jumbo-amend]").forEach((button) => button.addEventListener("click", () => startJumboAmend(button)));
+}
+
+// Begin met het aanpassen van een open bestelling (zoals de knop Aanpassen op jumbo.com). Er verandert nog niets aan de bestelling.
+async function startJumboAmend(button) {
+  const order = button.dataset.jumboAmend;
+  setBusy(button, true, t("jumbo.open.amend_busy"));
+  message("#basket-message", "");
+  try {
+    jumboBasket.cart = await jsonFetch(`/api/jumbo/open-orders/${encodeURIComponent(order)}/amend`, { method: "POST" });
+    jumboBasket.note = t("jumbo.open.started", { order });
+    renderJumboBasket();
+  } catch (error) {
+    setBusy(button, false);
+    if (basketState.store === "jumbo") message("#basket-message", error.message);
+  }
+}
+
+// De melding na het toevoegen (weekmenu, lijstje, aanbieding): staat het in een open bestelling, dan zeggen we welke.
+function jumboAmendNote(orderId) {
+  return orderId ? t("jumbo.amend.added", { order: orderId }) : "";
 }
 
 async function checkJumboConnection() {

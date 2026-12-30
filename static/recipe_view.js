@@ -29,7 +29,7 @@ const COOK_NUMBER = "(?:\\d+[ \\u00a0]+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?[ \\
 const COOK_AMOUNT_RE = new RegExp(`^(?:(?:ca\\.?|circa|ongeveer|about|approx\\.?|\\u00b1|~)\\s*)?${COOK_NUMBER}(?:\\s*(?:-|\\u2013|tot|to)\\s*${COOK_NUMBER})?(?:\\s*[x\\u00d7]\\s*${COOK_NUMBER})?`, "i");
 // De eenheden die bij het aantal horen. Minstens die van ingredients.UNITS (tests/test_recipe_view.py bewaakt dat), plus wat
 // Engelse en voluit geschreven eenheden.
-const COOK_UNITS = new Set("g gr gram grams kg kilo kilogram kilograms mg ml milliliter milliliters millilitre millilitres cl centiliter dl deciliter l liter liters litre litres el eetlepel eetlepels tl theelepel theelepels kl koffielepel koffielepels st stuk stuks snufje snufjes snuf mespunt mespuntje teen tenen teentje teentjes takje takjes tak takken bosje bosjes bos blik blikje blikjes blikken pak pakje pakjes pakken zak zakje zakjes plak plakje plakjes plakken schijf schijfje schijfjes schijven bol bolletje bolletjes kop kopje kopjes handje handjes handvol scheut scheutje scheutjes klont klontje klontjes rol rolletje pot potje potjes bak bakje bakjes stengel stengels steel stelen blad blaadjes blaadje bundel bundeltje doos doosje fles flesje pond ons cup cups oz ounce ounces lb lbs pound pounds tbsp tbsps tablespoon tablespoons tsp tsps teaspoon teaspoons pinch pinches clove cloves can cans slice slices bunch bunches sprig sprigs pint pints quart quarts stick sticks handful handfuls dash dashes".split(" "));
+const COOK_UNITS = new Set("g gr gram grams kg kilo kilogram kilograms mg ml milliliter milliliters millilitre millilitres cl centiliter dl deciliter l liter liters litre litres el eetlepel eetlepels tl theelepel theelepels kl koffielepel koffielepels st stuk stuks snufje snufjes snuf mespunt mespuntje teen tenen teentje teentjes takje takjes tak takken bosje bosjes bos blik blikje blikjes blikken pak pakje pakjes pakken zak zakje zakjes plak plakje plakjes plakken schijf schijfje schijfjes schijven bol bolletje bolletjes kop kopje kopjes handje handjes handvol scheut scheutje scheutjes klont klontje klontjes blokje blokjes rol rolletje pot potje potjes bak bakje bakjes stengel stengels steel stelen blad blaadjes blaadje bundel bundeltje doos doosje fles flesje pond ons cup cups oz ounce ounces lb lbs pound pounds tbsp tbsps tablespoon tablespoons tsp tsps teaspoon teaspoons pinch pinches clove cloves can cans slice slices bunch bunches sprig sprigs pint pints quart quarts stick sticks handful handfuls dash dashes".split(" "));
 // Een maat zonder getal: "snufje zout", "een snufje zout", "a pinch of salt".
 const COOK_BARE_RE = /^(?:(?:een|a|an)\s+)?(?:snufje|snufjes|snuf|mespunt|mespuntje|scheut|scheutje|scheutjes|handje|handjes|handvol|pinch|dash|handful|splash)(?=\s)/i;
 
@@ -424,24 +424,28 @@ function cookStepsHtml(recipe, progress, level) {
           <span class="cook-step__now" data-i18n="cook.now">${escapeHtml(t("cook.now"))}</span>
           ${step.title ? cookHeading(level, "cook-step__title", escapeHtml(step.title)) : ""}
           <p class="cook-step__text">${escapeHtml(step.text)}</p>
-          <p class="cook-step__uses" data-cook-uses="${index}"${cookUses(step).length ? "" : " hidden"}>${cookUsesHtml(recipe, step)}</p>
+          <ul class="cook-step__uses" role="list" data-cook-uses="${index}" aria-label="${escapeHtml(cookUsesLabel(step))}"${cookUses(step).length ? "" : " hidden"}>${cookUsesHtml(recipe, step)}</ul>
         </div>
       </li>`;
   });
   return `<ol class="cook-steps" role="list">${items.join("")}</ol>`;
 }
 
-// De ingrediënten bij een stap in de lijst met stappen, kort: "400 g spaghetti · 1 bosje basilicum".
+// De naam van de lijst met ingrediënten bij een stap, voor een schermlezer.
+function cookUsesLabel(step) {
+  return t(step.auto ? "cook.uses_found" : "cook.uses");
+}
+
+// De ingrediënten bij een stap in de lijst met stappen: onder elkaar, een regel per ingrediënt (issue #379).
 function cookUsesHtml(recipe, step) {
-  if (!cookUses(step).length) return "";
-  const items = cookUses(step).map((index) => {
-    const item = recipe.ingredients[index];
-    if (!item) return "";
-    const text = item.amount ? `<b>${escapeHtml(item.amount)}</b>${escapeHtml(item.text.slice(item.amount.length))}` : escapeHtml(item.text);
-    return `<span class="cook-step__use">${text}</span>`;
-  });
-  const label = t(step.auto ? "cook.uses_found" : "cook.uses");
-  return `<span class="visually-hidden">${escapeHtml(label)}: </span>${items.filter(Boolean).join('<span aria-hidden="true"> · </span>')}`;
+  return cookUses(step)
+    .map((index) => recipe.ingredients[index])
+    .filter(Boolean)
+    .map((item) => {
+      const text = item.amount ? `<b>${escapeHtml(item.amount)}</b>${escapeHtml(item.text.slice(item.amount.length))}` : escapeHtml(item.text);
+      return `<li class="cook-step__use">${text}</li>`;
+    })
+    .join("");
 }
 
 // De ingrediënten bij de stap in de kookmodus: met vinkjes, gelijk met de lijst van alle ingrediënten (data-cook-tick).
@@ -531,6 +535,7 @@ function cookApply(root, recipe, progress) {
   root.querySelectorAll("[data-cook-uses]").forEach((element) => {
     const step = recipe.steps[Number(element.dataset.cookUses)];
     element.innerHTML = step ? cookUsesHtml(recipe, step) : "";
+    if (step) element.setAttribute("aria-label", cookUsesLabel(step));
     element.hidden = !cookUses(step).length;
   });
   root.querySelectorAll("[data-cook-reset]").forEach((button) => {

@@ -26,7 +26,7 @@ def linked(data_dir: Path) -> None:
 
 
 def answers(asked: list[str]) -> Any:
-    """Een nagebootste `picnic._authed`: de tabbalk, een lege pagina voor de rest, en `/lists` bestaat niet."""
+    """Een nagebootste `picnic._authed`: de tabbalk, een lege pagina voor de rest, en `/suggest` bestaat niet."""
 
     def authed(method: str, path: str, body: Any = None, text: bool = False) -> Any:
         asked.append(path)
@@ -41,7 +41,7 @@ def answers(asked: list[str]) -> Any:
                     }
                 ]
             }
-        if path == "/lists":
+        if path.startswith("/suggest"):
             raise RuntimeError('404: {"error": {"code": "NOT_FOUND", "message": "geheim antwoord"}}')
         if path == "/deliveries/summary":
             return []
@@ -86,9 +86,9 @@ async def test_explore_reports_errors_as_codes_only_and_counts_what_worked(
         report: dict[str, Any] = await picnic_explore.explore()
     assert route.call_count == 0
     assert report["linked"] is True
-    lists: dict[str, Any] = next(probe for probe in report["probes"] if probe["name"] == "lijstjes: GET lists")
-    assert lists == {
-        "name": "lijstjes: GET lists",
+    suggest: dict[str, Any] = next(probe for probe in report["probes"] if probe["name"] == "suggesties: GET suggest")
+    assert suggest == {
+        "name": "suggesties: GET suggest",
         "ok": False,
         "error": "404 NOT_FOUND",
     }

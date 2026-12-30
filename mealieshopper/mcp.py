@@ -557,6 +557,11 @@ async def tool_jumbo_basket(args: dict[str, Any]) -> Any:
     return await jumbo.get_cart()
 
 
+async def tool_jumbo_open_orders(args: dict[str, Any]) -> Any:
+    await _jumbo_linked()
+    return {"orders": await jumbo.get_open_orders()}
+
+
 async def tool_picnic_deliveries(args: dict[str, Any]) -> Any:
     await _picnic_linked()
     return {"deliveries": await picnic.get_deliveries(current_only=bool(args.get("current_only")))}
@@ -1116,10 +1121,22 @@ TOOLS: dict[str, dict[str, Any]] = {
         "handler": tool_get_jumbo_order,
     },
     "get_jumbo_basket": {
-        "description": "Het winkelmandje bij Jumbo: producten, aantallen en totaal. Live opgehaald; er wordt niets aan veranderd.",
+        "description": (
+            "Het actieve winkelmandje bij Jumbo: producten, aantallen en totaal. Pas je een open bestelling aan, dan is dat het "
+            "mandje van die bestelling (basketType AMENDORDER, amendOrderId). Live opgehaald; er wordt niets aan veranderd."
+        ),
         "inputSchema": _schema(),
         "annotations": {**READ_ONLY, "title": "Jumbo-mandje"},
         "handler": tool_jumbo_basket,
+    },
+    "list_jumbo_open_orders": {
+        "description": (
+            "De open Jumbo-bestellingen: geplaatst en nog niet bezorgd, de eerstvolgende eerst, met datum, bezorgwijze, status en totaal "
+            "(zonder adres). Live opgehaald; er wordt niets aan veranderd."
+        ),
+        "inputSchema": _schema(),
+        "annotations": {**READ_ONLY, "title": "Open Jumbo-bestellingen"},
+        "handler": tool_jumbo_open_orders,
     },
     "get_ah_basket": {
         "description": "Het AH-mandje: de producten die via MealieShopper of de AH-app op je Albert Heijn-boodschappenlijst staan (naam en aantal). Uit de lokale kopie, met het tijdstip van de laatste synchronisatie.",
@@ -1322,7 +1339,7 @@ async def handle_message(message: Any) -> dict[str, Any] | None:
                     "MealieShopper koppelt Mealie aan Albert Heijn, Picnic en Jumbo. Gebruik de tools om het weekmenu, "
                     "recepten, AH-lijstjes, AH-producten, het AH-mandje, bestellingen en kassabonnen te bekijken "
                     "(die laatste drie komen uit een lokale kopie met een tijdstip), Picnic-producten, -favorieten, -mandje, -leveringen, -bezorgmomenten en -recepten "
-                    "en Jumbo-producten en -mandje live te bekijken en om een recept in Mealie te importeren. "
+                    "en Jumbo-producten, -mandje en open bestellingen live te bekijken en om een recept in Mealie te importeren. "
                     "Het AH-mandje vullen kan niet via deze server, en het Picnic- en Jumbo-mandje ook niet."
                 ),
             },

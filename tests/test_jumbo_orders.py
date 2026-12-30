@@ -525,8 +525,18 @@ class McpAndExplorerTest(TempDataDirTest):
             run(mcp.tool_get_jumbo_order({"order_id": "99"}))
         with self.assertRaises(mcp.ToolError):
             run(mcp.tool_get_jumbo_order({}))
-        for name in ("list_jumbo_orders", "get_jumbo_order"):
+        for name in ("list_jumbo_orders", "get_jumbo_order", "list_jumbo_open_orders"):
             self.assertTrue(mcp.TOOLS[name]["annotations"]["readOnlyHint"])
+
+    def test_the_open_orders_tool_asks_jumbo_live(self):
+        # Open bestellingen veranderen nog (#367): die komen live van Jumbo, niet uit de lokale kopie.
+        run(auth.set_secret(jumbo.REFRESH_SECRET, "ref"))
+        with mock.patch.object(jumbo, "get_open_orders", return_value=[{"id": "5", "state": "CONFIRMED"}]):
+            self.assertEqual(run(mcp.tool_jumbo_open_orders({})), {"orders": [{"id": "5", "state": "CONFIRMED"}]})
+        run(auth.set_secret(jumbo.REFRESH_SECRET, ""))
+        with mock.patch.object(jumbo, "get_open_orders", side_effect=AssertionError("niet gekoppeld: niets vragen")):
+            with self.assertRaises(mcp.ToolError):
+                run(mcp.tool_jumbo_open_orders({}))
 
     def offline(self):
         """De sync Jumbo-aanroepen die de verkenner naast de recepten en bestellingen doet, zonder netwerk."""
@@ -552,6 +562,8 @@ class McpAndExplorerTest(TempDataDirTest):
             probes = {p["name"]: p for p in run(jumbo_explore.explore())["probes"]}
         orders_probe = probes["mijn bestellingen: opgeslagen query OnlineOrdersAndStoreReceipts"]
         self.assertTrue(orders_probe["ok"])
+        open_probe = probes["open bestellingen: OnlineOrdersAndStoreReceipts met statusCategory OPEN"]
+        self.assertEqual((open_probe["ok"], open_probe["info"]["open bestellingen"]), (True, 1))
         self.assertEqual((orders_probe["info"]["bestellingen"], orders_probe["info"]["winkelbonnen volgens Jumbo"]), (1, 2))
         self.assertTrue(probes["een bestelling met producten: GetOrder"]["ok"])
         text = repr(probes)

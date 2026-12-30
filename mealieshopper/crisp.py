@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import about, auth, deals, http_client
+from . import about, auth, connector_status, deals, http_client
 from .i18n import tr
 from .packs import MAX_CART_QUANTITY, assess_packs, normalize_quantity
 
@@ -75,7 +75,7 @@ class RecipeUnavailable(RuntimeError):
 
 
 def _not_linked() -> RuntimeError:
-    return RuntimeError(
+    return connector_status.NotLinked(
         tr(
             "Crisp-account niet gekoppeld. De beheerder koppelt het bij Instellingen > Koppelen > Crisp.",
             "Crisp account not linked. The admin links it under Settings > Link > Crisp.",
@@ -127,6 +127,7 @@ async def country() -> str:
     return value if value in COUNTRIES else "nl"
 
 
+@connector_status.observe("crisp", "api", authenticated=True, auth_errors=(CrispAuthError,))
 async def _authed(method: str, path: str, body: Any = None) -> Any:
     client_id = await configured_client_id()
     if not client_id:
@@ -217,6 +218,7 @@ async def unlink() -> dict[str, Any]:
             pass
     for key in (CLIENT_SECRET, COUNTRY_SECRET, PENDING_SECRET):
         await auth.delete_secret(key)
+    connector_status.unlinked("crisp")
     return {"connected": False}
 
 
@@ -242,6 +244,8 @@ async def status(verify: bool = False) -> dict[str, Any]:
             result["verified"] = True
         except Exception as exc:  # noqa: BLE001 - de reden tonen we aan de beheerder
             result["verified"] = False
+            if isinstance(exc, CrispAuthError):
+                connector_status.failed("crisp", "api", "auth")
             # Onze eigen tekst bij een verlopen koppeling; bij andere fouten alleen het type, want het bericht kan een
             # stuk van het antwoord van Crisp bevatten.
             result["error"] = str(exc) if isinstance(exc, CrispAuthError) else type(exc).__name__
@@ -649,6 +653,7 @@ def _offer(product: dict[str, Any], label: str = "") -> dict[str, Any] | None:
     }
 
 
+@connector_status.observe("crisp", "offers", authenticated=True, auth_errors=(CrispAuthError,))
 async def get_offers() -> list[dict[str, Any]]:
     """De aanbiedingen van deze week, zoals het tabblad Promo van de app ze toont (`/promo/current`).
 

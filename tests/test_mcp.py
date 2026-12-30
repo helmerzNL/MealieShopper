@@ -706,6 +706,7 @@ class ProtocolTest(McpTestCase):
                 "list_jumbo_lists",
                 "list_jumbo_orders",
                 "get_jumbo_order",
+                "list_jumbo_open_orders",
                 "search_jumbo_recipes",
                 "list_jumbo_recipe_lists",
                 "get_jumbo_recipe_list",

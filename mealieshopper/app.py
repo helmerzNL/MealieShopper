@@ -34,6 +34,7 @@ from . import (
     cart_memory,
     compression,
     compute,
+    connector_status,
     crisp,
     crisp_orders,
     deals,
@@ -53,6 +54,7 @@ from . import (
     mcp_http,
     mealie,
     mealie_images,
+    offer_translate,
     offers,
     offers_schedule,
     oidc,
@@ -342,6 +344,12 @@ def create_app() -> Quart:
     @app.get("/api/about")
     async def about_info():
         return jsonify(await about.about())
+
+    @app.get("/api/connectors/status")
+    async def connectors_status():
+        response = jsonify(connector_status.status())
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     # Alleen de beheerder: /api/update staat in auth.ADMIN_PREFIXES.
     @app.get("/api/update")
@@ -1487,6 +1495,8 @@ def create_app() -> Quart:
 
         async def resolve(item: dict[str, Any]) -> dict[str, Any]:
             query = str(item.get("query") or "")
+            # Het weekmenu zoekt een Engelse naam uit Mealie in het Nederlands. Wat je zelf typt (zonder `compare`) blijft zoals het is.
+            term = offer_translate.search_term(query) if compare else query
             result = {
                 "query": query,
                 "display": item.get("display") or query,
@@ -1507,24 +1517,27 @@ def create_app() -> Quart:
 
             async def search_organic() -> list[dict[str, Any]]:
                 try:
-                    return candidates_of(await search(f"{prices.ORGANIC_QUERY} {query}", prices.COMPARE_LIMIT))
+                    return candidates_of(await search(f"{prices.ORGANIC_QUERY} {term}", prices.COMPARE_LIMIT))
                 except Exception:  # noqa: BLE001 - lukt de extra zoekopdracht niet, dan blijft het gewone product staan
                     return []
 
             try:
-                products = await search(query, prices.COMPARE_LIMIT if compare else prices.CHECK_LIST_SIZE)
+                products = await search(term, prices.COMPARE_LIMIT if compare else prices.CHECK_LIST_SIZE)
+                if not products and term != query:
+                    term = query  # de vertaling vindt niets: dan de naam zoals hij in Mealie staat
+                    products = await search(term, prices.COMPARE_LIMIT)
             except Exception as exc:  # noqa: BLE001 - een mislukte zoekopdracht geldt alleen voor deze regel
                 result["error"] = str(exc)
                 return result
             candidates = candidates_of(products)
             regular = candidates[0] if candidates else None  # het gewone voorstel bepaalt de soort, ook met Liever biologisch (#223)
             if organic and candidates:
-                candidates, found = await prices.organic_first(candidates, search_organic, query)
+                candidates, found = await prices.organic_first(candidates, search_organic, term)
                 result["organic"] = True
                 result["organicMissing"] = not found
             choice = choices.get(cart_memory.key(query))
             kept = await remembered_candidate(choice, candidates, candidates_of) if choice else None
-            listed = prices.check_list_candidates(candidates, compare, query, regular)
+            listed = prices.check_list_candidates(candidates, compare, term, regular)
             if kept:
                 # Je eigen keuze vooraan, ook voor Liever biologisch; het gewone voorstel en de vergelijking blijven eronder staan.
                 kept = {**kept, "remembered": True, "unitPrice": prices.unit_price(prices.per_item_price(kept), kept.get("unitSize"))}
@@ -2239,6 +2252,25 @@ def create_app() -> Quart:
     async def jumbo_cart():
         return await store_cart(jumbo, jumbo_error, jumbo.JumboAuthError)
 
+    # Open bestellingen (#367): live bij Jumbo, want ze veranderen nog; ze komen dus niet in de lokale kopie van Bestellingen.
+    @app.get("/api/jumbo/open-orders")
+    async def jumbo_open_orders():
+        try:
+            return jsonify({"orders": await jumbo.get_open_orders()})
+        except Exception as exc:  # noqa: BLE001
+            return jumbo_error(exc)
+
+    @app.post("/api/jumbo/open-orders/<order_id>/amend")
+    async def jumbo_open_order_amend(order_id: str):
+        """Begin met het aanpassen van een open bestelling, zoals de knop Aanpassen op jumbo.com.
+
+        Daarna gaan producten uit MealieShopper naar die bestelling. Opslaan of de wijziging weggooien doe je op jumbo.com.
+        """
+        try:
+            return jsonify(await jumbo.start_amend(order_id))
+        except Exception as exc:  # noqa: BLE001 - JumboBasketError is een ValueError met een eigen tekst: 400
+            return jumbo_error(exc)
+
     # Het Jumbo-lijstje: één lijstje, bewaard als lokale kopie en in dezelfde vorm als de AH-lijstjes.
 
     @app.get("/api/jumbo/lists")
@@ -2313,7 +2345,15 @@ def create_app() -> Quart:
         failed = {entry["productId"] for entry in result["failed"]}
         skipped += [entry["term"] or "" for entry in matched if entry["productId"] in failed]
         done = [entry for entry in matched if entry["productId"] not in failed]
-        return jsonify({"added": len(done), "units": sum(entry["quantity"] for entry in done), "name": snapshot.get("name"), "skippedItems": skipped})
+        return jsonify(
+            {
+                "added": len(done),
+                "units": sum(entry["quantity"] for entry in done),
+                "name": snapshot.get("name"),
+                "skippedItems": skipped,
+                "amendOrderId": result.get("amendOrderId"),  # de open bestelling die je aanpast (#367), anders None
+            }
+        )
 
     @app.post("/api/jumbo/list")
     async def jumbo_list_add():

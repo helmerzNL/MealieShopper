@@ -540,6 +540,13 @@ async def recovery_codes_left(user_id: str | None = None) -> int:
     return await _count("mfa_recovery_codes", user_id)
 
 
+async def passkey_registered(credential_id: str) -> bool:
+    """Of dit passkey-id al geregistreerd is, voor welke gebruiker ook. Een id hoort bij precies een registratie."""
+    await ensure_db()
+    async with connect() as conn:
+        return await fetchone(conn, "SELECT 1 FROM passkey_credentials WHERE id=?", (credential_id,)) is not None
+
+
 async def credentials_exist() -> bool:
     """Ook een uitgezette OIDC-provider mag een bestaande installatie niet terug naar eerste installatie brengen."""
     return await passkey_count() > 0 or await password_configured() or await _count("oidc_identities", None) > 0
@@ -1079,19 +1086,31 @@ def register_routes(app: Quart) -> None:
         except Exception as exc:
             return jsonify({"error": f"Verification failed: {exc}"}), 400
 
+        def already_registered():
+            text = tr("Deze passkey is al geregistreerd. Gebruik een andere passkey.", "This passkey is already registered. Use a different passkey.")
+            return jsonify({"error": text}), 409
+
+        # Een passkey-id kan maar een keer worden geregistreerd. Deze controle staat voor alles wat iets verandert.
+        if await passkey_registered(credential_id_b64):
+            return already_registered()
+
         from . import onboarding  # lokaal: onboarding importeert dit module
 
         if invite:
             if invite["kind"] == "new" and (taken := await users.check_new_username(username, invite)):
                 return jsonify({"error": taken}), 409
-            try:
-                await users.register_account(invite, username)  # nieuw account, of de oude inloggegevens wissen bij een reset
-            except users.UsernameTaken:
-                return jsonify({"error": tr("Deze naam is al in gebruik. Kies een andere.", "This name is already taken. Choose another one.")}), 409
         elif user_id == OWNER_ID:
             await onboarding.begin()
         now = utcnow().isoformat()
-        async with connect() as conn:
+        async with connect() as conn:  # het account en de passkey in een transactie: allebei of geen van beide
+            if invite:
+                try:
+                    await users.prepare_account(conn, invite, username)  # nieuw account, of de oude inloggegevens wissen bij een reset
+                except users.UsernameTaken:
+                    await conn.rollback()
+                    return jsonify(
+                        {"error": tr("Deze naam is al in gebruik. Kies een andere.", "This name is already taken. Choose another one.")}
+                    ), 409
             await conn.execute(
                 """
                 INSERT INTO users (id, username, created_at)
@@ -1100,17 +1119,17 @@ def register_routes(app: Quart) -> None:
                 """,
                 (user_id, username, now),
             )
-            await conn.execute(
-                """
-                INSERT INTO passkey_credentials (id, user_id, public_key, sign_count, credential_name, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                  public_key=excluded.public_key,
-                  sign_count=excluded.sign_count,
-                  credential_name=excluded.credential_name
-                """,
-                (credential_id_b64, user_id, cose_key_bytes, sign_count, credential_name, now),
-            )
+            try:
+                await conn.execute(
+                    """
+                    INSERT INTO passkey_credentials (id, user_id, public_key, sign_count, credential_name, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (credential_id_b64, user_id, cose_key_bytes, sign_count, credential_name, now),
+                )
+            except sqlite3.IntegrityError:  # een ander verzoek registreerde dit id net eerder
+                await conn.rollback()
+                return already_registered()
             await conn.commit()
         if invite:
             await users.consume_invite(invite["id"])

@@ -728,7 +728,9 @@ async function addOfferToCart(button) {
       }),
     });
     if (!data.added) throw new Error(t("offers.cart.failed", { store: storeDisplayName(store) }));
-    toast(tn("offers.cart.added", quantity, { title: offer.title, store: storeDisplayName(store) }));
+    const added = tn("offers.cart.added", quantity, { title: offer.title, store: storeDisplayName(store) });
+    const amend = store === "jumbo" ? jumboAmendNote(data.cart?.amendOrderId) : ""; // in een open Jumbo-bestelling (#367)
+    toast(amend ? `${added} ${amend}` : added);
   } catch (error) {
     toast(error.message, "error");
   } finally {

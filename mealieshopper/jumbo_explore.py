@@ -171,7 +171,17 @@ async def explore() -> dict[str, Any]:
     report, _ = await _probe("aanbiedingen: GraphQL searchProducts met extra promotievelden", _promotion_probe, lambda data: data)
     probes.append(report)
 
-    report, _ = await _probe("mandje: GraphQL activeBasket", jumbo.get_cart)
+    report, _ = await _probe(
+        "mandje: GraphQL activeBasket",
+        jumbo.get_cart,
+        lambda cart: {
+            # ECOMMERCE (het gewone mandje) of AMENDORDER (je past een open bestelling aan, #367); het bestelnummer laten we weg.
+            "soort mandje": cart.get("basketType") or "(Jumbo noemt het niet)",
+            "je past een open bestelling aan": bool(cart.get("amendOrderId")),
+            "query met type en orderId": jumbo._working_variant.get("ActiveBasket", 0) == 0,
+            "vorm": shape(cart),
+        },
+    )
     probes.append(report)
 
     report, _ = await _probe(
@@ -231,6 +241,17 @@ async def explore() -> dict[str, Any]:
             "statussen": sorted({str(order["state"]) for order in found["orders"]}),
             "eerste bestelling": shape(found["orders"][0] if found["orders"] else None),
             "werkt via": _route("OnlineOrdersAndStoreReceipts"),
+        },
+    )
+    probes.append(report)
+
+    report, _ = await _probe(
+        "open bestellingen: OnlineOrdersAndStoreReceipts met statusCategory OPEN",
+        jumbo.get_open_orders,
+        lambda found: {
+            "open bestellingen": len(found),
+            "statussen": sorted({str(order["state"]) for order in found}),
+            "eerste open bestelling": shape(found[0] if found else None),
         },
     )
     probes.append(report)

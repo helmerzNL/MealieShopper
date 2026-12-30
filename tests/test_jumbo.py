@@ -50,6 +50,7 @@ class TempDataDirTest(AppTestCase):
         jumbo._access_cache.update(token="", expires_at=0.0)
         jumbo._search_variant = 0
         jumbo._promo_dates = True
+        jumbo._working_variant.clear()
 
     def link(self, refresh="ref"):
         run(auth.set_secret(jumbo.REFRESH_SECRET, refresh))
@@ -476,8 +477,8 @@ class BasketTest(TempDataDirTest):
             with self.assertRaisesRegex(RuntimeError, "SESSION_BROKEN"):
                 run(jumbo.get_cart())
 
-    def add(self, items, effects):
-        with mock.patch.object(jumbo, "_graphql", side_effect=effects) as graphql:
+    def add(self, items, effects, target=("ECOMMERCE", None)):
+        with mock.patch.object(jumbo, "_basket_target", return_value=target), mock.patch.object(jumbo, "_graphql", side_effect=effects) as graphql:
             return run(jumbo.add_to_cart(items)), graphql
 
     def ok(self):
@@ -527,6 +528,184 @@ class BasketTest(TempDataDirTest):
         result, graphql = self.add([{"productId": "", "quantity": 1}], [])
         graphql.assert_not_called()
         self.assertEqual(result, {"added": [], "failed": [], "cart": None})
+
+    # --- het aanpasmandje van een open bestelling (#367) ---
+
+    AMEND = {**BASKET, "type": "AMENDORDER", "orderId": 1234567890.0}
+
+    def test_weight_products_keep_their_quantity(self):
+        # Gewichtsartikelen (SKU op KGR) geeft Jumbo als kommagetal; tot 4.34.0 werd dat 1, met de prijs van één.
+        basket = {
+            "lines": [{"sku": "9KGR", "quantity": 10.0, "details": {"title": "Gehakt", "price": {"price": 120}}}, {"sku": "8", "quantity": 0.5}]
+        }
+        items = jumbo.basket_summary(basket)["items"]
+        self.assertEqual([(i["quantity"], i["price"]) for i in items], [(10, 12.0), (0.5, None)])
+        self.assertIsInstance(items[0]["quantity"], int)
+        for odd in (None, "3", True, -2, 0):
+            self.assertEqual(jumbo.basket_summary({"lines": [{"sku": "1", "quantity": odd}]})["items"][0]["quantity"], 1, odd)
+
+    def test_the_basket_says_which_order_you_are_changing(self):
+        data = {"activeBasket": {"__typename": "ActiveBasketResult", "basket": self.AMEND}}
+        with mock.patch.object(jumbo, "_graphql", return_value=data) as graphql:
+            cart = run(jumbo.get_cart())
+        self.assertEqual((cart["basketType"], cart["amendOrderId"]), ("AMENDORDER", "1234567890"))
+        self.assertIn("orderId", graphql.call_args.args[0])
+        normal = jumbo.basket_summary({**self.BASKET, "type": "ECOMMERCE", "orderId": None})
+        self.assertEqual((normal["basketType"], normal["amendOrderId"]), ("ECOMMERCE", None))
+
+    def test_the_basket_still_works_when_jumbo_does_not_know_the_type(self):
+        data = {"activeBasket": {"__typename": "ActiveBasketResult", "basket": self.BASKET}}
+        with mock.patch.object(jumbo, "_graphql", side_effect=[jumbo.JumboSchemaError('Cannot query field "type"'), data]) as graphql:
+            cart = run(jumbo.get_cart())
+        self.assertEqual((len(cart["items"]), cart["basketType"], cart["amendOrderId"]), (2, None, None))
+        self.assertNotIn("orderId", graphql.call_args.args[0])
+
+    def test_the_queries_ask_for_the_basket_type_with_a_fallback_without(self):
+        for first, last in (jumbo.ACTIVE_BASKET_QUERIES, jumbo.ADD_LINES_MUTATIONS):
+            self.assertIn("type\n", first)
+            self.assertIn("orderId", first)
+            self.assertNotIn("orderId", last)
+        self.assertNotIn("BasketError", jumbo.ADD_LINES_MUTATIONS[0])
+
+    def test_products_go_to_the_order_you_are_changing(self):
+        ok = {"addBasketLines": {"__typename": "Basket", **self.AMEND}}
+        result, graphql = self.add([{"productId": "1", "quantity": 1}], [ok], target=("AMENDORDER", "1234567890"))
+        self.assertEqual(graphql.call_args.args[1]["input"]["type"], "AMENDORDER")
+        self.assertEqual((result["amendOrderId"], result["cart"]["amendOrderId"], len(result["added"])), ("1234567890", "1234567890", 1))
+
+    def test_products_in_the_wrong_basket_stop_the_add_without_retrying(self):
+        # Gaat het naar een ander mandje dan gevraagd, dan staat het er al: per product opnieuw proberen zet er alleen meer verkeerd.
+        wrong = {"addBasketLines": {"__typename": "Basket", **self.BASKET, "type": "ECOMMERCE", "orderId": None}}
+        items = [{"productId": "1", "quantity": 1}, {"productId": "2", "quantity": 1}]
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "1234567890") as caught:
+            self.add(items, [wrong, wrong, wrong], target=("AMENDORDER", "1234567890"))
+        self.assertIn("jumbo.com", str(caught.exception))
+        other = {"addBasketLines": {"__typename": "Basket", **self.AMEND, "orderId": 555}}
+        with self.assertRaises(jumbo.JumboBasketError):
+            self.add(items, [other], target=("AMENDORDER", "1234567890"))
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "1234567890"):
+            self.add(items, [{"addBasketLines": {"__typename": "Basket", **self.AMEND}}])
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "SUBSCRIPTION") as caught:
+            self.add(items, [{"addBasketLines": {"__typename": "Basket", **self.BASKET, "type": "SUBSCRIPTION"}}])
+        self.assertNotIn("None", str(caught.exception))
+
+    def test_without_a_type_in_the_answer_the_add_is_trusted(self):
+        # De oudere variant van de mutatie (zonder `type`): we weten zelf naar welke bestelling het ging.
+        result, _ = self.add(
+            [{"productId": "1", "quantity": 1}], [{"addBasketLines": {"__typename": "Basket", **self.BASKET}}], target=("AMENDORDER", "77")
+        )
+        self.assertEqual((result["cart"]["basketType"], result["cart"]["amendOrderId"]), ("AMENDORDER", "77"))
+
+    def test_the_target_is_the_active_basket(self):
+        def answer(basket):
+            return {"activeBasket": {"__typename": "ActiveBasketResult", "basket": basket}}
+
+        cases = (
+            (answer(self.AMEND), ("AMENDORDER", "1234567890")),
+            (answer({**self.BASKET, "type": "ECOMMERCE"}), ("ECOMMERCE", None)),
+            (answer({**self.BASKET, "type": "AMENDORDER", "orderId": None}), ("ECOMMERCE", None)),
+            ({"activeBasket": {"__typename": "BasketError", "reason": "NO_ACTIVE_BASKET"}}, ("ECOMMERCE", None)),
+            (RuntimeError("500: stuk"), ("ECOMMERCE", None)),
+        )
+        for effect, expected in cases:
+            jumbo._working_variant.clear()
+            with mock.patch.object(jumbo, "_graphql", side_effect=[effect]):
+                self.assertEqual(run(jumbo._basket_target()), expected, effect)
+        for refused in (jumbo.JumboAuthError("weg"), jumbo.JumboBlocked("nee", "403")):
+            with mock.patch.object(jumbo, "_graphql", side_effect=[refused]), self.assertRaises(type(refused)):
+                run(jumbo._basket_target())
+
+
+class AmendOrderTest(TempDataDirTest):
+    OPEN = {
+        "onlineOrders": {
+            "orders": [
+                {"orderId": 3, "status": "CONFIRMED", "deliveryDate": "2027-01-05", "totalToPay": {"amount": "61.20"}},
+                {"orderId": 2, "status": "CANCELLED", "deliveryDate": "2027-01-03"},
+                {"orderId": 1, "status": "CONFIRMED", "deliveryDate": "2027-01-04", "fulfilmentType": "HOME_DELIVERY"},
+            ]
+        }
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.link()
+        jumbo._access_cache.update(token="acc", expires_at=jumbo.time.time() + 3600)
+
+    def test_open_orders_ask_for_open_and_leave_out_cancelled(self):
+        with mock.patch.object(jumbo, "_persisted_query", return_value=self.OPEN) as query:
+            orders = run(jumbo.get_open_orders())
+        self.assertEqual([order["id"] for order in orders], ["1", "3"])  # de eerstvolgende eerst
+        self.assertEqual((orders[1]["total"], orders[0]["shoppingType"]), (61.2, "HOME_DELIVERY"))
+        operation, variables = query.call_args.args
+        self.assertEqual((operation, variables["ordersInput"]["statusCategory"]), ("OnlineOrdersAndStoreReceipts", "OPEN"))
+
+    def test_open_orders_without_the_list_are_an_error(self):
+        with mock.patch.object(jumbo, "_persisted_query", return_value={}), self.assertRaises(RuntimeError):
+            run(jumbo.get_open_orders())
+
+    def amend(self, order_id, active, graphql=None, open_ids=("123",)):
+        effects = graphql if graphql is not None else AssertionError("Jumbo niets vragen")
+        with (
+            mock.patch.object(jumbo, "_active_basket", side_effect=active) as basket,
+            mock.patch.object(jumbo, "get_open_orders", return_value=[{"id": i} for i in open_ids]),
+            mock.patch.object(jumbo, "_graphql", side_effect=effects) as sent,
+        ):
+            return run(jumbo.start_amend(order_id)), sent, basket
+
+    def test_an_open_order_is_loaded_into_the_amend_basket(self):
+        created = {"createAmendOrderBasket": {"__typename": "Basket", "type": "AMENDORDER", "orderId": 123.0}}
+        loaded = {"type": "AMENDORDER", "orderId": 123, "lines": [{"sku": "1", "quantity": 2, "details": {"title": "Melk"}}]}
+        cart, sent, _ = self.amend("123", [None, loaded], [created])
+        query, variables, operation = sent.call_args.args[:3]
+        self.assertEqual((operation, variables), ("CreateBasket", {"input": {"orderId": 123, "includeEcommerceBasket": False}}))
+        self.assertIn("createAmendOrderBasket", query)
+        self.assertEqual((cart["amendOrderId"], cart["items"][0]["quantity"]), ("123", 2))
+
+    def test_saving_and_placing_orders_stay_on_jumbo_com(self):
+        # MealieShopper slaat een aanpassing niet op, gooit hem niet weg, reserveert geen bezorgmoment en plaatst niets.
+        source = open(jumbo.__file__, encoding="utf-8").read()
+        for mutation in ("saveAmendOrderBasket(", "emptyBasket(", "orderCreate(", "reserveCheckoutDeliveryPeriod(", "createCheckoutSession"):
+            self.assertNotIn(mutation, source)
+
+    def test_the_order_you_are_already_changing_asks_nothing(self):
+        current = {"type": "AMENDORDER", "orderId": "123", "lines": []}
+        cart, sent, _ = self.amend("123", [current, current])
+        sent.assert_not_called()
+        self.assertEqual(cart["amendOrderId"], "123")
+
+    def test_changing_a_second_order_is_refused(self):
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "456"):
+            self.amend("123", [{"type": "AMENDORDER", "orderId": "456"}])
+
+    def test_an_order_that_is_not_open_is_refused(self):
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "open"):
+            self.amend("999", [None])
+
+    def test_bad_order_numbers_are_refused_without_asking_jumbo(self):
+        for bad in ("", "12a", "1" * 21, "../1"):
+            with self.assertRaises(ValueError):
+                self.amend(bad, AssertionError("niets vragen"))
+
+    def test_a_refusal_shows_only_the_reason_code(self):
+        refused = {"createAmendOrderBasket": {"__typename": "AmendOrderError", "reason": "order_not_amendable <b>klant 42</b>"}}
+        with self.assertRaises(jumbo.JumboBasketError) as caught:
+            self.amend("123", [None], [refused])
+        self.assertIn("ORDER_NOT_AMENDABLE", str(caught.exception))
+        self.assertNotIn("klant", str(caught.exception))
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "AmendOrderError"):
+            self.amend("123", [None], [{"createAmendOrderBasket": {"__typename": "AmendOrderError"}}])
+
+    def test_another_basket_than_the_order_is_reported(self):
+        odd = {"createAmendOrderBasket": {"__typename": "Basket", "type": "ECOMMERCE", "orderId": None}}
+        with self.assertRaisesRegex(jumbo.JumboBasketError, "ECOMMERCE"):
+            self.amend("123", [None], [odd])
+
+    def test_the_error_fragment_falls_back_when_jumbo_does_not_know_it(self):
+        created = {"createAmendOrderBasket": {"__typename": "Basket", "type": "AMENDORDER", "orderId": "123"}}
+        cart, sent, _ = self.amend("123", [None, {"type": "AMENDORDER", "orderId": "123"}], [jumbo.JumboSchemaError('Unknown type "Error"'), created])
+        self.assertNotIn("... on Error", sent.call_args.args[0])
+        self.assertEqual(cart["amendOrderId"], "123")
 
 
 class JumboRoutesTest(TempDataDirTest):
@@ -604,6 +783,28 @@ class JumboRoutesTest(TempDataDirTest):
     async def test_empty_requests_are_400(self):
         for path in ("/api/jumbo/cart", "/api/jumbo/cart/preview"):
             self.assertEqual((await self.client.post(path, json={"items": []})).status_code, 400, path)
+
+    async def test_open_orders_route_asks_jumbo_live(self):
+        with mock.patch.object(jumbo, "get_open_orders", return_value=[{"id": "5"}]):
+            self.assertEqual((await self.client.get("/api/jumbo/open-orders")).get_json(), {"orders": [{"id": "5"}]})
+        with mock.patch.object(jumbo, "get_open_orders", side_effect=RuntimeError("500: geheim")):
+            response = await self.client.get("/api/jumbo/open-orders")
+        self.assertEqual((response.status_code, response.get_json()["error"]), (424, "Jumbo fout"))
+
+    async def test_amend_route_starts_the_change_and_explains_a_refusal(self):
+        cart = {"items": [], "basketType": "AMENDORDER", "amendOrderId": "5"}
+        with mock.patch.object(jumbo, "start_amend", return_value=cart) as start:
+            response = await self.client.post("/api/jumbo/open-orders/5/amend")
+        start.assert_called_once_with("5")
+        self.assertEqual(response.get_json()["amendOrderId"], "5")
+        with mock.patch.object(jumbo, "start_amend", side_effect=jumbo.JumboBasketError("Je past bestelling 6 al aan.")):
+            response = await self.client.post("/api/jumbo/open-orders/5/amend")
+        self.assertEqual((response.status_code, response.get_json()["error"]), (400, "Je past bestelling 6 al aan."))
+
+    async def test_products_in_the_wrong_basket_are_explained(self):
+        with mock.patch.object(jumbo, "add_to_cart", side_effect=jumbo.JumboBasketError("Kijk in je mandje op jumbo.com.")):
+            response = await self.client.post("/api/jumbo/cart", json={"items": [{"query": "zout", "productId": "9", "quantity": 1}]})
+        self.assertEqual((response.status_code, response.get_json()["error"]), (400, "Kijk in je mandje op jumbo.com."))
 
 
 class ExploreTest(TempDataDirTest):

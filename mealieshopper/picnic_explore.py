@@ -90,7 +90,9 @@ _FAVORITE_WORD = re.compile(r"favou?rite|bookmark|wish|liked|heart|saved", re.I)
 # Velden waarvan de waarde een vaste naam is (een id van een onderdeel, een soort, een pictogram), geen tekst van jou.
 _NAME_FIELDS = {"id", "name", "type", "testID", "iconKey", "actionType", "callback", "schema", "component"}
 _RECIPE_KEY = re.compile(r"selling_group|recipe|sellable", re.I)
-_LINK = re.compile(r"(?:picnic://|/pages/|page_id=|pageId=)[^\s\"'<>)]*")
+# Een verwijzing heet `picnic://store/page;id=...`, of `nl.picnic-supermarkt://store/page;id=...` zoals de kaarten onder *Acties* ze
+# hebben (die miste het rapport van 7 december 2026, waardoor "verwijzingen over aanbiedingen" leeg bleef).
+_LINK = re.compile(r"(?:[a-z.]*picnic[a-z-]*://|supermarkt://|/pages/|page_id=|pageId=)[^\s\"'<>)]*")
 
 
 def short_error(message: str) -> str:
@@ -453,6 +455,7 @@ async def offer_probes() -> list[dict[str, Any]]:
         }
     )
     followed: list[str] = []
+    listed = {reference for reference, _strict in references}  # deze pagina's hebben al een eigen probe
     for reference, _strict in references:
         report, page = await _probe(
             f"aanbiedingen: GET pages/{reference}", lambda r=reference: picnic._authed("GET", f"/pages/{r}", text=True), _offer_page_info
@@ -463,7 +466,10 @@ async def offer_probes() -> list[dict[str, Any]]:
             followed.extend(
                 link
                 for link in linked
-                if picnic._OFFER_WORDS.search(link.split("?")[0]) and link not in followed and picnic._PAGE_REFERENCE.match(link)
+                if picnic._OFFER_WORDS.search(link.split("?")[0])
+                and link not in followed
+                and link not in listed
+                and picnic._PAGE_REFERENCE.match(link)
             )
     for link in followed[:3]:
         report, _ = await _probe(
@@ -528,12 +534,11 @@ async def explore(extended: bool = False) -> dict[str, Any]:
                 probes.append(detail_report)
 
     # Routes die we nog niet gebruiken maar uit de community-libraries kennen. Zo zie je welke
-    # uitbreidingen mogelijk zijn zonder dat er iets wordt gewijzigd.
+    # uitbreidingen mogelijk zijn zonder dat er iets wordt gewijzigd. `/lists` en `/my_store` stonden hier ook, maar geven bij Picnic
+    # 404: een route die niet bestaat is geen uitbreiding en telde in het rapport als "werkt niet" (#362, 7 december 2026).
     first = next(iter(picnic.products_from_search_page(page)), None) if page is not None else None
     candidates = [
         ("account: GET user (alleen de vorm)", "/user"),
-        ("lijstjes: GET lists", "/lists"),
-        ("winkel: GET my_store", "/my_store"),
         ("suggesties: GET suggest", f"/suggest?search_term={SEARCH_TERM}"),
     ]
     if first:
@@ -612,9 +617,9 @@ async def explore(extended: bool = False) -> dict[str, Any]:
         page = pages.get(key)
         if isinstance(page, dict) and recipe_tiles(page):
             probes.append({"name": f"analysegegevens van de receptonderdelen ({label})", "ok": True, "shape": analytics_fields(page)})
-            probes.append(
-                {"name": f"onderdelen in een receptonderdeel ({label}): soort en velden", "ok": True, "shape": pml_vocabulary(recipe_tiles(page)[0])}
-            )
+            parts = recipe_tiles(page)
+            sample = next((part for part in parts if isinstance(part.get("pml"), dict)), parts[0])  # een tegel heeft opmaak; de pagina zelf niet
+            probes.append({"name": f"onderdelen in een receptonderdeel ({label}): soort en velden", "ok": True, "shape": pml_vocabulary(sample)})
 
     # De tabbalk van de app: daar staat de pagina van de Favorieten-tab in.
     report, tabs = await _probe(
