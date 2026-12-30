@@ -127,15 +127,27 @@ function $(selector) {
 // Lidl en Aldi: alleen de hosts van hun productfoto's (de server controleert ook het pad, zie image_cache.store_for).
 const STORE_IMAGE_HOSTS = [/(^|\.)static\.ah\.nl$/, /(^|\.)jumbo\.com$/, /\.picnicinternational\.com$/, /(^|\.)crispapp\.nl$/, /^www\.lidl\.nl$/, /^imgproxy-retcat\.assets\.schwarz$/, /^s7g10\.scene7\.com$/];
 
+// Een adres uit een recept, van een winkel of van Mealie, voor een `href` of `src`: alleen http, https of een pad in de app zelf. Al het
+// andere (een ander soort adres, tekst die geen adres is) geeft een lege tekst, en dan toont de aanroeper geen link.
+function safeUrl(value) {
+  const text = String(value ?? "").trim();
+  if (/^\/(?![/\\])/.test(text)) return text;
+  try {
+    return ["http:", "https:"].includes(new URL(text).protocol) ? text : "";
+  } catch {
+    return "";
+  }
+}
+
 function storeImage(url) {
   if (!url) return url;
   let host = "";
   try {
     const parsed = new URL(url, window.location.origin);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return url;
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
     host = parsed.hostname;
   } catch {
-    return url;
+    return "";
   }
   if (!STORE_IMAGE_HOSTS.some((pattern) => pattern.test(host))) return url;
   const token = btoa(unescape(encodeURIComponent(String(url)))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -1037,7 +1049,7 @@ function renderMeal(entry) {
     ? entry.text ? `<small class="meal__note">${escapeHtml(entry.text)}</small>` : ""
     : facts ? `<small>${facts}</small>` : "";
   const content = `
-      ${entry.imageUrl ? `<img class="meal__image" src="${escapeHtml(entry.imageUrl)}" alt="" width="64" height="64" loading="lazy" data-hide-on-error>` : ""}
+      ${safeUrl(entry.imageUrl) ? `<img class="meal__image" src="${escapeHtml(safeUrl(entry.imageUrl))}" alt="" width="64" height="64" loading="lazy" data-hide-on-error>` : ""}
       <span class="meal__text">
         <span class="meal__type">${escapeHtml(mealLabel(entry.entryType))}</span>
         <strong>${escapeHtml(mealName(entry))}</strong>
@@ -1093,12 +1105,14 @@ function openMealRecipe(entry, { move = false } = {}) {
   $("#meal-recipe-facts").innerHTML = facts;
   $("#meal-recipe-facts").hidden = !facts;
   const image = $("#meal-recipe-image");
-  image.hidden = !entry.imageUrl;
-  if (entry.imageUrl) image.src = entry.imageUrl;
+  const imageUrl = safeUrl(entry.imageUrl);
+  image.hidden = !imageUrl;
+  if (imageUrl) image.src = imageUrl;
   else image.removeAttribute("src");
   const link = $("#meal-recipe-mealie");
-  link.hidden = !entry.recipeUrl;
-  if (entry.recipeUrl) link.href = entry.recipeUrl;
+  const recipeUrl = safeUrl(entry.recipeUrl);
+  link.hidden = !recipeUrl;
+  if (recipeUrl) link.href = recipeUrl;
   else link.removeAttribute("href");
   $("#meal-recipe-body").innerHTML = renderMealRecipeBody(entry);
   if (!dialog.open) dialog.showModal();
@@ -1324,7 +1338,7 @@ function renderPlanKind() {
 function planRecipeRow(recipe) {
   const facts = factsWithKcal([recipe.minutes ? t("rsearch.minutes", { count: recipe.minutes }) : "", ...(recipe.tags || [])], [["kcal.per_serving", recipeKcal(recipe)]]);
   const meta = facts + nutritionBrief(recipe.nutrition, Boolean(facts));
-  return `${recipe.image ? `<img src="${escapeHtml(recipe.image)}" alt="" width="48" height="48" loading="lazy" data-hide-on-error>` : `<span class="plan-recipe__placeholder" aria-hidden="true">${mdiIcon(MDI_PLUS, "")}</span>`}
+  return `${safeUrl(recipe.image) ? `<img src="${escapeHtml(safeUrl(recipe.image))}" alt="" width="48" height="48" loading="lazy" data-hide-on-error>` : `<span class="plan-recipe__placeholder" aria-hidden="true">${mdiIcon(MDI_PLUS, "")}</span>`}
     <span class="plan-recipe__text"><strong>${escapeHtml(recipe.name || recipe.slug)}</strong>${meta ? `<small>${meta}</small>` : ""}</span>`;
 }
 
@@ -1475,7 +1489,7 @@ function planDone(dates, date, imported = null) {
   $("#plan-dialog").close();
   refreshMealPlanAfterChange(dates);
   if (!target || !date) return;
-  const link = imported?.mealieUrl ? ` <a href="${escapeHtml(imported.mealieUrl)}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
+  const link = safeUrl(imported?.mealieUrl) ? ` <a href="${escapeHtml(safeUrl(imported.mealieUrl))}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
   target.innerHTML = `<div class="message success">${escapeHtml(t("plan.planned", { day: formatDate(date) }))}${link}</div>`;
 }
 
@@ -1646,6 +1660,7 @@ function reviewCheaperHtml(row, chosen) {
 }
 
 function openProductPopup(url) {
+  if (!safeUrl(url)) return;
   // Een klein venster naast de lijst, zodat je het product kunt vergelijken zonder de lijst kwijt te raken.
   const popup = window.open(url, "ah-product", "popup=yes,width=1000,height=800,resizable=yes,scrollbars=yes");
   if (popup) {
@@ -1979,7 +1994,7 @@ function renderRecipeCard(recipe) {
 
 // De melding na een import in Mealie, overal hetzelfde: een link naar het recept en de knop Inplannen (zet het in het weekmenu).
 function importedMessage(data) {
-  const link = data.mealieUrl ? ` <a href="${escapeHtml(data.mealieUrl)}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
+  const link = safeUrl(data.mealieUrl) ? ` <a href="${escapeHtml(safeUrl(data.mealieUrl))}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
   const plan = data.slug ? ` <button class="link-button link-button--inline" type="button" data-plan-slug="${escapeHtml(data.slug)}">${escapeHtml(t("plan.schedule"))}</button>` : "";
   return `${escapeHtml(t("recipe.imported"))}${link}${plan}`;
 }
@@ -2709,7 +2724,7 @@ function renderAhListItem(item, editable = false) {
   const product = item.product || {};
   const title = product.title || t("list.product_fallback", { id: item.productId });
   const price = Number(product.price || 0);
-  const url = item.url || product.url || "";
+  const url = safeUrl(item.url) || safeUrl(product.url);
   const meta = [product.brand, product.unitSize].filter(Boolean).join(" · ");
   const body = `
     ${product.image ? `<img src="${escapeHtml(storeImage(product.image))}" alt="" loading="lazy" data-hide-on-error>` : ""}
@@ -3148,7 +3163,7 @@ function renderAbout() {
               (component) => `
                 <li>
                   <div class="about-list__head">
-                    <a href="${escapeHtml(component.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(component.name)}</a>
+                    <a href="${escapeHtml(safeUrl(component.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(component.name)}</a>
                     ${component.version ? `<span class="about-list__version">${escapeHtml(component.version)}</span>` : ""}
                   </div>
                   <small>${escapeHtml(t(`about.desc.${component.id}`))}</small>

@@ -186,14 +186,14 @@ function watchedImagesHtml(product) {
   const images = product.savedImages || [];
   if (!images.length) return "";
   return `<section class="watched-images"><h4>${escapeHtml(t("watched.images"))}</h4><ul>${images
-    .map((image) => `<li><img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.title)}" loading="lazy" data-hide-on-error><small>${escapeHtml(offerHistoryDayText(offerHistoryDay(image.savedAt), true))}</small></li>`)
+    .map((image) => `<li><img src="${escapeHtml(safeUrl(image.url))}" alt="${escapeHtml(image.title)}" loading="lazy" data-hide-on-error><small>${escapeHtml(offerHistoryDayText(offerHistoryDay(image.savedAt), true))}</small></li>`)
     .join("")}</ul></section>`;
 }
 
 function watchedDetailHtml(product, width) {
   const image = ((product.savedImages || [])[0] || {}).url || (product.image ? storeImage(product.image) : "");
-  const link = product.url
-    ? `<a href="${escapeHtml(product.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.open", { store: storeDisplayName(product.store) }))}</a>`
+  const link = safeUrl(product.url)
+    ? `<a href="${escapeHtml(safeUrl(product.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.open", { store: storeDisplayName(product.store) }))}</a>`
     : "";
   const history = `<a href="${escapeHtml(priceHistoryPath(product.store, product.title, product.productId))}" data-nav>${escapeHtml(t("watched.open_history"))}</a>`;
   const unit = product.unitPrice ? `${offerHistoryPrice(product.unitPrice.value)} / ${product.unitPrice.unit}` : "–";
@@ -213,7 +213,7 @@ function watchedDetailHtml(product, width) {
     .join("");
   const changes = (product.changes || []).slice().reverse();
   return `<div class="ohc-head">
-      ${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" data-hide-on-error>` : ""}
+      ${safeUrl(image) ? `<img src="${escapeHtml(safeUrl(image))}" alt="" loading="lazy" data-hide-on-error>` : ""}
       <div>
         <h3>${escapeHtml(product.title)}</h3>
         <p>${watchedBadge()}</p>

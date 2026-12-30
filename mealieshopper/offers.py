@@ -38,6 +38,7 @@ from . import (
     connector_status,
     crisp,
     deals,
+    error_message,
     jumbo,
     jumbo_recipes,
     lidl,
@@ -574,7 +575,7 @@ async def _fetch_personal(store: str) -> tuple[list[dict[str, Any]] | None, str 
     except LookupError:
         return [], None
     except Exception as exc:  # noqa: BLE001 - onofficiële route; de gewone aanbiedingen gaan voor
-        return None, str(exc)[:300] or tr("mislukt", "failed")
+        return None, error_message.shown(exc)[:300] or tr("mislukt", "failed")
 
 
 async def _previous_personal(store: str) -> list[dict[str, Any]]:
@@ -992,7 +993,7 @@ async def sync_store(store: str) -> dict[str, Any]:
         later: str = tr("De vorige lijst blijft staan, de app probeert het later opnieuw.", "The previous list stays, the app tries again later.")
         return {"error": f"{str(exc)[:240]}. {later}", "retry": True}
     except Exception as exc:  # noqa: BLE001 - winkels zijn onofficieel; de bewaarde kopie blijft staan
-        return {"error": str(exc)[:300] or tr("mislukt", "failed")}
+        return {"error": error_message.shown(exc)[:300] or tr("mislukt", "failed")}
     result: dict[str, Any] = {"count": data["total"], "syncedAt": data["syncedAt"]}
     if data["personal"]["supported"]:
         result["personal"] = data["personal"]
@@ -2143,7 +2144,7 @@ async def sync_recipes() -> dict[str, Any]:
         except LookupError as exc:
             summary[source] = {"count": 0, "skipped": str(exc)}
         except Exception as exc:  # noqa: BLE001 - een bron die faalt mag de andere niet blokkeren
-            summary[source] = {"count": 0, "error": str(exc)[:200] or tr("mislukt", "failed")}
+            summary[source] = {"count": 0, "error": error_message.shown(exc)[:200] or tr("mislukt", "failed")}
     async with _connect() as conn:
         for source, items in collected.items():
             await conn.execute("DELETE FROM offer_recipes WHERE source = ?", (source,))

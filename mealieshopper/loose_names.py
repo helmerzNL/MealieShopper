@@ -36,7 +36,7 @@ from typing import Any
 
 import aiosqlite
 
-from . import ah, ah_orders, ai_review, auth, crisp, jumbo, picnic, prices, product_links, purchase_sync, tasks
+from . import ah, ah_orders, ai_review, auth, crisp, error_message, jumbo, picnic, prices, product_links, purchase_sync, tasks
 from .i18n import tr
 from .loose_name_rules import candidates_of, kept_proposal, literal_for_all, outcome_of, status_of
 
@@ -562,7 +562,7 @@ async def _round_of(store: str, now: str | None) -> dict[str, Any]:
         return await run_round(store, now)
     except Exception as exc:  # noqa: BLE001 - een winkel die faalt, houdt de volgende niet tegen
         log.warning("Ronde voor losse namen van %s mislukt: %s", store, exc, exc_info=True)
-        return {**_counts("error"), "error": str(exc) or type(exc).__name__}
+        return {**_counts("error"), "error": error_message.shown(exc) or type(exc).__name__}
 
 
 async def _proposals_of(store: str) -> dict[str, Any] | None:
@@ -575,7 +575,7 @@ async def _proposals_of(store: str) -> dict[str, Any] | None:
         return dict(await loose_names_ai.propose(store))
     except Exception as exc:  # noqa: BLE001 - de AI is een extraatje: de ronde zelf is al gelukt
         log.warning("Voorstellen van de AI voor losse namen van %s mislukt: %s", store, exc)
-        return {"error": str(exc) or type(exc).__name__}
+        return {"error": error_message.shown(exc) or type(exc).__name__}
 
 
 async def run_all_stores(trigger: str, now: str | None = None, only: str | None = None) -> dict[str, Any]:

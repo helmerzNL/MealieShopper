@@ -34,7 +34,7 @@ from typing import Any, Awaitable, Callable
 import aiosqlite
 from quart import Quart, jsonify, request
 
-from . import ah, ah_lists, ah_orders, auth, offers, prices, product_images, request_body
+from . import ah, ah_lists, ah_orders, auth, error_message, offers, prices, product_images, request_body
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -650,7 +650,7 @@ def register_routes(app: Quart) -> None:
             return jsonify({"error": str(exc)}), 400
         except Exception as exc:  # noqa: BLE001 - de winkels zijn onofficieel; toon de fout
             app.logger.exception("Watched products error")
-            return jsonify({"error": str(exc) or error_text}), 424
+            return jsonify({"error": error_message.shown(exc) or error_text}), 424
 
     @app.get("/api/watched")
     async def watched_list():

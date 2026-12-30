@@ -998,6 +998,7 @@ I18N.add("en", {
   "users.delete_confirm": "Remove {name}? They will no longer be able to log in.",
   "users.invite_title": "Invite someone",
   "users.invite_intro": "You make a link that works once and expires after 7 days. Whoever opens it chooses their own password or passkey, so you never know it.",
+  "users.invite_shared": "Everyone you invite uses your links: the same Mealie and the same stores, with the basket, the orders and the receipts. Only invite people you share that with.",
   "users.invite_name": "Name (optional)",
   "users.invite_create": "Create invitation",
   "users.someone": "the new user",

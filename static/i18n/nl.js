@@ -998,6 +998,7 @@ I18N.add("nl", {
   "users.delete_confirm": "{name} verwijderen? Die kan daarna niet meer inloggen.",
   "users.invite_title": "Iemand uitnodigen",
   "users.invite_intro": "Je maakt een link die één keer werkt en na 7 dagen verloopt. Wie de link opent, kiest zelf een wachtwoord of passkey, dus jij kent het nooit.",
+  "users.invite_shared": "Iedereen die je uitnodigt, gebruikt jouw koppelingen: dezelfde Mealie en dezelfde winkels, met het mandje, de bestellingen en de kassabonnen. Nodig alleen mensen uit met wie je dat deelt.",
   "users.invite_name": "Naam (optioneel)",
   "users.invite_create": "Uitnodiging maken",
   "users.someone": "de nieuwe gebruiker",

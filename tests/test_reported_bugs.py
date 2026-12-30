@@ -48,7 +48,7 @@ import test_recipe_nutrition  # idem: de opzet van de receptencache
 import test_recipe_view  # idem: de Node-opbouw van recipe_view.js
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
 import test_users  # idem: de passkey van een telefoon en de opzet met gebruikers
-from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
+from helpers import SAFE_URL_JS, AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
 from test_prices import PricesCase, offer
 
@@ -1006,7 +1006,7 @@ console.log(JSON.stringify({{ popup: offerPopupHtml(...args, {{ preview: true }}
         for marker in ("data-popup-pack", "offer-popup__foot", 'data-links="true"', 'data-buttons="true"'):
             self.assertIn(marker, html["dialog"], marker)
         source = (ROOT / "static" / "offers_history.js").read_text(encoding="utf-8")
-        self.assertIn("const link = links && product.url", source)
+        self.assertIn("const link = links && safeUrl(product.url)", source)
         self.assertIn("const buttons = withButtons && range.options.length", source)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
@@ -2613,7 +2613,7 @@ class WatchedSizeWithoutPackagingTest(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         script = (root / "static" / "watched.js").read_text(encoding="utf-8")
         element = "{ addEventListener() {}, innerHTML: '', value: '', clientWidth: 600 }"
-        prelude = f"""
+        prelude = f"""{SAFE_URL_JS}
 const el = () => ({element});
 const $ = () => el();
 const document = {{ querySelector: () => el() }};
@@ -3511,3 +3511,74 @@ class FirstRunTest20261230(AuthPasswordTestCase):
         self.assertEqual(away.status_code, 403)
         home = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "192.168.1.9"})
         self.assertEqual(home.status_code, 200)
+
+
+class HardeningWebTest(AppTestCase):
+    """Verzoeken van 30 december 2026: de app is voorzichtiger met adressen, koppelingen, foutteksten en links van buiten. De hele
+    regels staan in test_hardening_web.py."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        patcher = mock.patch.dict(os.environ, {"MEALIESHOPPER_DATA_DIR": folder.name, "PASSKEY_AUTH_ENABLED": "false"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = self.client_for(create_app())
+
+    async def test_2026_12_30_an_import_looks_at_the_address_behind_the_name(self) -> None:
+        from mealieshopper import mealie, urls
+
+        with (
+            mock.patch.object(urls, "_lookup", new_callable=mock.AsyncMock, return_value=["192.168.1.20"], create=True),
+            mock.patch.object(mealie, "import_from_url", new_callable=mock.AsyncMock, return_value="soep") as imported,
+            mock.patch.object(mealie, "recipe_page_url", new_callable=mock.AsyncMock, return_value=""),
+        ):
+            reply = await self.client.post("/api/mealie/import", json={"url": "https://recepten.example.org/soep"})
+        self.assertEqual(reply.status_code, 400)
+        imported.assert_not_called()
+
+    async def test_2026_12_30_ah_is_linked_only_after_starting_in_the_app(self) -> None:
+        from mealieshopper import ah
+
+        with mock.patch.object(ah, "exchange_and_store_oauth_code", new_callable=mock.AsyncMock) as exchange:
+            for path in ("/api/ah/auth/callback?code=x", "/api/ah/auth/proxy/callback?code=x"):
+                self.assertIn("ah_error", (await self.client.get(path)).headers["Location"])
+            exchange.assert_not_called()
+            await self.client.get("/api/ah/auth/start", headers={"Sec-Fetch-Site": "same-origin"})
+            self.assertIn("ah_connected", (await self.client.get("/api/ah/auth/callback?code=x")).headers["Location"])
+        exchange.assert_awaited_once()
+
+    async def test_2026_12_30_the_ah_login_pages_are_closed_when_nobody_is_linking(self) -> None:
+        with served(httpx.Response(200, text="ok")) as page:
+            reply = await self.client.get("/api/ah/auth/proxy/login")
+        self.assertEqual((reply.status_code, page.called), (403, False))
+
+    async def test_2026_12_30_a_storage_error_names_no_path(self) -> None:
+        failure = PermissionError(13, "Permission denied", "/data/auth.sqlite3")
+        with mock.patch.object(auth, "current_user", side_effect=failure):
+            reply = await self.client.get("/api/auth/status")
+        self.assertEqual((reply.status_code, list(reply.get_json())), (503, ["error"]))
+        self.assertNotIn("auth.sqlite3", reply.text)
+
+    async def test_2026_12_30_every_answer_carries_the_browser_headers(self) -> None:
+        reply = await self.client.get("/")
+        self.assertEqual((reply.headers.get("X-Content-Type-Options"), reply.headers.get("Referrer-Policy")), ("nosniff", "same-origin"))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
+    async def test_2026_12_30_a_recipe_link_is_a_web_address(self) -> None:
+        script = (Path(__file__).resolve().parents[1] / "static" / "ah_planner.js").read_text(encoding="utf-8")
+        found = re.search(r"^function renderAhPlannerOther\(.*?^}$", script, re.S | re.M)
+        assert found
+        page = (
+            f"{SAFE_URL_JS}const t = String; const escapeHtml = String;\n{found.group(0)}\n"
+            "const show = (url) => renderAhPlannerOther({ kind: 'product', title: 'Soep', url }, { goes: () => true, menuNote: null });\n"
+            "console.log(JSON.stringify([show('javascript:void(0)'), show('https://www.ah.nl/x')]));"
+        )
+        done = subprocess.run(["node", "-e", page], capture_output=True, text=True, timeout=30, check=True)
+        other, web = json.loads(done.stdout)
+        self.assertNotIn("<a ", other)
+        self.assertIn('href="https://www.ah.nl/x"', web)
+
+    async def test_2026_12_30_the_invitation_says_the_household_shares_the_links(self) -> None:
+        self.assertIn('data-i18n="users.invite_shared"', (await self.client.get("/")).text)

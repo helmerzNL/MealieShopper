@@ -415,7 +415,7 @@ The **Basket** tab (on a phone in the **More** menu) shows the basket of the sto
 
 **Course, diet and meat/fish/poultry (since 4.22.0).** `GET /api/mealie/recipes` also takes `course` (ontbijt, lunch, voorgerecht, soep, hoofdgerecht, bijgerecht, dessert or snack), `diet` (`vegetarisch` or `veganistisch`) and `protein` (`vlees`, `vis` or `gevogelte`). The search routes of the stores and meal kits (`/api/ah/search`, `/api/jumbo/recipes`, `/api/picnic/recipes`, `/api/crisp/recipes`, `/api/hellofresh/search`, `/api/marleyspoon/search`) take `course`, `diet`, `protein` and `maxMinutes`. AH gets them as filters of its own search (menugang, soort gerecht, speciale wensen, recepten met, and *snel* for at most 15 minutes). Where MealieShopper filters over more pages itself (a longer time at AH, and Jumbo), `total` is null and `scanned` and `page` or `nextOffset` say where the next request continues. What the ingredients of a Mealie recipe say is in the recipe cache; the first round after the update fetches every recipe once more for that. A separate task after the round adds the tags in Mealie, at most 300 recipes at a time; creating a tag needs the *organise* permission in Mealie. The setting is `dietTags` in `GET` and `PUT /api/server-settings` (administrator only).
 
-**Importing a link.** Paste a link to a recipe on another site (`https://...`) into the search field and choose `Search`: MealieShopper then does not search, but imports that recipe into Mealie, and offers `Plan` afterwards. It has to be a public address; an address on your own network is refused. The separate page *Import a recipe from a URL* still exists at the address `/import`.
+**Importing a link.** Paste a link to a recipe on another site (`https://...`) into the search field and choose `Search`: MealieShopper then does not search, but imports that recipe into Mealie, and offers `Plan` afterwards. It has to be a public address; an address on your own network is refused, also when a site redirects there. If you have a recipe site on your own network, set `MEALIESHOPPER_ALLOW_LOCAL_IMPORTS=true`. The separate page *Import a recipe from a URL* still exists at the address `/import`.
 
 ### Cooking from a recipe
 
@@ -782,6 +782,15 @@ The routes come from the open-source project [home-assistant-crisp](https://gith
 
 How the secret for sessions and encryption works is in the README under [Configuration](../README.en.md#configuration); what to watch for on the first start and behind a reverse proxy under [Privacy and security](../README.en.md#privacy-and-security).
 
+### Showing it in a dashboard
+
+You can show MealieShopper in a frame on another page, for example with the webpage card of Home Assistant. By default any page may do that, including pages that are not yours. A browser cannot limit that permission to "my own network", and the app does not know the address of your dashboard. So decide it yourself with `MEALIESHOPPER_FRAME_ANCESTORS`: the addresses that may, separated by spaces, exactly as you open them in the browser (with the port).
+
+- `MEALIESHOPPER_FRAME_ANCESTORS=self http://homeassistant.local:8123`: the app itself and that dashboard.
+- `MEALIESHOPPER_FRAME_ANCESTORS=self`: no other page at all. Choose this if you do not show the app in a dashboard.
+
+If you open your dashboard at more than one address (an IP address, a name and an address from outside), list them all.
+
 ### Signing in with OIDC
 
 OIDC lets existing users sign in through **Pocket ID**, **Authentik** or **Keycloak**, for example. It is optional and off by default. The administrator can configure everything through the interface, including in the Home Assistant add-on; editing an `.env` file is not required.
@@ -867,7 +876,7 @@ The reusable guideline is in [App-Guidance](https://github.com/Flux76HQ/App-Guid
 
 ## Users and invitations
 
-The first user, the one who goes through the setup wizard, is the **administrator**. They link Mealie and the supermarkets and manage the users. Everyone you invite is a **user**: they can view and plan the week menu, use the recipes and the lists, put products in the basket of a store and import recipes, but cannot link or manage anything. The links and the baskets are the administrator's, so Mealie and the supermarkets are shared.
+The first user, the one who goes through the setup wizard, is the **administrator**. They link Mealie and the supermarkets and manage the users. Everyone you invite is a **user**: they can view and plan the week menu, use the recipes and the lists, put products in the basket of a store and import recipes, but cannot link or manage anything. The links and the baskets are the administrator's, so Mealie and the supermarkets are shared, including the orders and the receipts. Only invite people you share that with.
 
 <img src="screenshots/en/users.png" alt="Settings, Users: the administrator with two users, and a form to invite someone" width="900">
 

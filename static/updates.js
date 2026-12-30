@@ -71,8 +71,9 @@ function renderUpdate() {
   }
   $("#update-current").textContent = data.current ? `v${data.current}` : "-";
   $("#update-latest").textContent = data.latest ? `v${data.latest}` : "-";
-  $("#update-notes").hidden = !(data.latest && data.url);
-  if (data.url) $("#update-notes").href = data.url;
+  const notes = safeUrl(data.url);
+  $("#update-notes").hidden = !(data.latest && notes);
+  if (notes) $("#update-notes").href = notes;
   $("#update-howto").hidden = !data.available;
 
   if (data.enabled === false) {

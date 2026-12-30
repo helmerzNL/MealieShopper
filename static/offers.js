@@ -751,9 +751,9 @@ function offerTitleLink(offer) {
 
 // Het winkelicoon: de aanbieding bij de winkel zelf, in een nieuw tabblad. Zonder adres van de winkel geen icoon.
 function offerStoreLink(offer) {
-  if (!offer.url) return "";
+  if (!safeUrl(offer.url)) return "";
   const label = escapeHtml(t("offers.history.open", { store: storeDisplayName(offersState.store) }));
-  return `<a class="icon-button offer-card__store" href="${escapeHtml(offer.url)}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">${mdiIcon(MDI_STORE)}</a>`;
+  return `<a class="icon-button offer-card__store" href="${escapeHtml(safeUrl(offer.url))}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">${mdiIcon(MDI_STORE)}</a>`;
 }
 
 // Prijs volgen (watched.js): de app bewaart dan elke nacht de gewone prijs, de maat, de verpakking en de afbeelding, ook als de
@@ -1510,7 +1510,7 @@ function offerRecipeCard(recipe, index) {
       <ul class="offer-matches">${matched}</ul>
       ${missing}
       ${saving}
-      ${recipe.url ? `<div class="recipe-card__actions"><a class="button button--secondary" href="${escapeHtml(recipe.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("rsearch.open"))}</a></div>` : ""}
+      ${safeUrl(recipe.url) ? `<div class="recipe-card__actions"><a class="button button--secondary" href="${escapeHtml(safeUrl(recipe.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("rsearch.open"))}</a></div>` : ""}
     </article>`;
 }
 
@@ -1532,10 +1532,11 @@ function openOfferProduct(recipe, item) {
   else image.removeAttribute("src");
   $("#offer-product-match").textContent = t("offers.product.match", { ingredient: item.ingredient, recipe: recipe.title });
   const open = $("#offer-product-open");
-  open.hidden = !offer.url;
+  const offerUrl = safeUrl(offer.url);
+  open.hidden = !offerUrl;
   open.textContent = t("offers.product.store", { store: storeDisplayName(offersState.store) });
-  open.dataset.url = offer.url || "";
-  $("#offer-product-nopage").hidden = Boolean(offer.url);
+  open.dataset.url = offerUrl;
+  $("#offer-product-nopage").hidden = Boolean(offerUrl);
   $("#offer-product-dialog").showModal();
 }
 

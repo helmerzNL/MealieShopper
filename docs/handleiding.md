@@ -415,7 +415,7 @@ Het tabblad **Mandje** (op een telefoon in het menu **Meer**) toont het mandje v
 
 **Menugang, dieet en vlees/vis/gevogelte (sinds 4.22.0).** `GET /api/mealie/recipes` neemt ook `course` (ontbijt, lunch, voorgerecht, soep, hoofdgerecht, bijgerecht, dessert of snack), `diet` (`vegetarisch` of `veganistisch`) en `protein` (`vlees`, `vis` of `gevogelte`). De zoekroutes van de winkels en maaltijdboxen (`/api/ah/search`, `/api/jumbo/recipes`, `/api/picnic/recipes`, `/api/crisp/recipes`, `/api/hellofresh/search`, `/api/marleyspoon/search`) nemen `course`, `diet`, `protein` en `maxMinutes`. AH krijgt ze als filters van zijn eigen zoekfunctie (menugang, soort gerecht, speciale wensen, recepten met, en *snel* voor hooguit 15 minuten). Waar MealieShopper zelf over meer pagina's filtert (een ruimere tijd bij AH, en Jumbo), is `total` null en zeggen `scanned` en `page` of `nextOffset` waar het volgende verzoek verder gaat. Wat de ingrediënten van een Mealie-recept zeggen, staat in de receptencache; de eerste ronde na de update haalt daarvoor elk recept één keer opnieuw op. De tags in Mealie zet een aparte taak na de ronde, hooguit 300 recepten per keer; het aanmaken van een tag vraagt in Mealie het recht *organiseren*. De instelling is `dietTags` in `GET` en `PUT /api/server-settings` (alleen de beheerder).
 
-**Een link importeren.** Plak een link naar een recept op een andere site (`https://...`) in het zoekveld en kies `Zoeken`: MealieShopper zoekt dan niet, maar importeert dat recept in Mealie, en biedt daarna `Inplannen` aan. Het moet een openbaar adres zijn; een adres op je eigen netwerk wordt geweigerd. De losse pagina *Recept importeren via URL* bestaat nog op het adres `/import`.
+**Een link importeren.** Plak een link naar een recept op een andere site (`https://...`) in het zoekveld en kies `Zoeken`: MealieShopper zoekt dan niet, maar importeert dat recept in Mealie, en biedt daarna `Inplannen` aan. Het moet een openbaar adres zijn; een adres op je eigen netwerk wordt geweigerd, ook als een site je daarheen doorstuurt. Staat er een receptensite op je eigen netwerk, zet dan `MEALIESHOPPER_ALLOW_LOCAL_IMPORTS=true`. De losse pagina *Recept importeren via URL* bestaat nog op het adres `/import`.
 
 ### Koken met een recept
 
@@ -782,6 +782,15 @@ De routes komen uit het open-source project [home-assistant-crisp](https://githu
 
 Hoe het geheim voor de sessies en de versleuteling werkt, staat in de README onder [Configuratie](../README.md#configuratie); waar je op let bij de eerste start en achter een reverse proxy onder [Privacy en beveiliging](../README.md#privacy-en-beveiliging).
 
+### In een dashboard tonen
+
+Je kunt MealieShopper in een frame op een andere pagina tonen, bijvoorbeeld met de webpagina-kaart van Home Assistant. Standaard mag elke pagina dat, dus ook een pagina die niet van jou is. Een browser kan die toestemming niet beperken tot "mijn eigen netwerk", en de app weet niet op welk adres je dashboard staat. Bepaal het daarom zelf met `MEALIESHOPPER_FRAME_ANCESTORS`: de adressen die het mogen, met spaties ertussen, precies zoals je ze in de browser opent (met de poort).
+
+- `MEALIESHOPPER_FRAME_ANCESTORS=self http://homeassistant.local:8123`: de app zelf en dat dashboard.
+- `MEALIESHOPPER_FRAME_ANCESTORS=self`: geen enkele andere pagina. Kies dit als je de app niet in een dashboard toont.
+
+Open je je dashboard op meer adressen (een IP-adres, een naam en een adres van buiten), zet ze er dan allemaal in.
+
 ### Inloggen via OIDC
 
 OIDC laat bestaande gebruikers inloggen via bijvoorbeeld **Pocket ID**, **Authentik** of **Keycloak**. Het is optioneel en staat standaard uit. De beheerder kan alles via de interface instellen, ook in de Home Assistant-add-on; aanpassen van een `.env`-bestand is niet nodig.
@@ -867,7 +876,7 @@ De herbruikbare richtlijn staat in [App-Guidance](https://github.com/Flux76HQ/Ap
 
 ## Gebruikers en uitnodigen
 
-De eerste gebruiker, degene die de installatiehulp doorloopt, is de **beheerder**. Die koppelt Mealie en de supermarkten en beheert de gebruikers. Iedereen die je uitnodigt is een **gebruiker**: die kan het weekmenu bekijken en plannen, de recepten en de lijstjes gebruiken, producten in het mandje van een winkel zetten en recepten importeren, maar kan niets koppelen of beheren. De koppelingen en de mandjes zijn die van de beheerder; Mealie en de supermarkten zijn dus gedeeld.
+De eerste gebruiker, degene die de installatiehulp doorloopt, is de **beheerder**. Die koppelt Mealie en de supermarkten en beheert de gebruikers. Iedereen die je uitnodigt is een **gebruiker**: die kan het weekmenu bekijken en plannen, de recepten en de lijstjes gebruiken, producten in het mandje van een winkel zetten en recepten importeren, maar kan niets koppelen of beheren. De koppelingen en de mandjes zijn die van de beheerder; Mealie en de supermarkten zijn dus gedeeld, met de bestellingen en de kassabonnen erbij. Nodig alleen mensen uit met wie je dat deelt.
 
 <img src="screenshots/nl/users.png" alt="Instellingen, Gebruikers: de beheerder met twee gebruikers, en een formulier om iemand uit te nodigen" width="900">
 
