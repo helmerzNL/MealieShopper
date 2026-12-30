@@ -44,6 +44,9 @@ configuration:
   audit_retention_days:
     name: Audit log retention (days)
     description: After how many days entries are deleted. Default 30; 0 never deletes on its own.
+  trusted_proxies:
+    name: Trusted reverse proxy
+    description: Address or network of your reverse proxy, separated by commas. Empty trusts every private address; only needed for a proxy at a public address or to make it stricter.
   rp_id:
     name: Passkey host name
     description: Only for passkeys, with your own domain name and HTTPS. The host name only, without scheme or port.

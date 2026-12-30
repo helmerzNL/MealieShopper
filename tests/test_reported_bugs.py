@@ -78,6 +78,7 @@ from mealieshopper import (
     product_links,
 )
 from mealieshopper.app import create_app
+from mealieshopper.forwarded import ForwardedHeaders
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 TODAY: str = date.today().isoformat()
@@ -3383,3 +3384,130 @@ class PasskeyIdOnceTest(test_users.UsersTestCase):
         options = (await self.post("/api/auth/login/options", client=browser)).get_json()["options"]
         done = await self.post("/api/auth/login/verify", {"credential": first.get(options["challenge"])}, browser)
         self.assertEqual((done.status_code, done.get_json().get("username")), (200, "admin"), "de geregistreerde passkey werkt nog")
+
+
+class SignInTest20261230(test_users.UsersTestCase):
+    """2026-12-30: grenzen bij het inloggen gelden voor wie ze raakt, en passkeys en sessies volgen elkaar."""
+
+    AWAY: ClassVar[dict[str, str]] = {"X-Forwarded-For": "203.0.113.200"}
+
+    async def add_passkey(self, phone: test_users.FakeAuthenticator, client: AppClient | None = None) -> ReadResponse:
+        options = (await self.post("/api/auth/register/options", client=client)).get_json()["options"]
+        return await self.post("/api/auth/register/verify", {"credential": phone.create(options["challenge"])}, client)
+
+    async def signed_in(self, client: AppClient) -> bool:
+        return bool((await client.get("/api/auth/status")).get_json()["authenticated"])
+
+    async def test_2026_12_30_attempts_of_others_do_not_lock_a_known_browser(self) -> None:
+        """Mislukte pogingen van anderen sloten het wachtwoord voor het hele huishouden."""
+        for n in range(30):
+            await self.client_for(self.app).post(
+                "/api/auth/password/login", json={"username": "admin", "password": "fout"}, headers={"X-Forwarded-For": f"203.0.113.{n + 1}"}
+            )
+        login = {"username": "admin", "password": test_users.PASSWORD}
+        self.assertEqual((await self.client_for(self.app).post("/api/auth/password/login", json=login, headers=self.AWAY)).status_code, 429)
+        self.assertEqual((await self.admin.post("/api/auth/password/login", json=login, headers=self.AWAY)).status_code, 200)
+        change = {"username": "admin", "password": "een-nieuw-wachtwoord-9", "currentPassword": test_users.PASSWORD}
+        self.assertEqual((await self.admin.post("/api/auth/password", json=change, headers=self.AWAY)).status_code, 200)
+
+    async def test_2026_12_30_only_a_trusted_proxy_sets_the_address(self) -> None:
+        """De app nam het adres uit X-Forwarded-For over van iedereen die verbinding maakte."""
+        seen: list[tuple[str, str]] = []
+
+        async def inner(scope: Any, receive: Any, send: Any) -> None:
+            seen.append((scope["client"][0], scope["scheme"]))
+
+        for peer in ("172.18.0.2", "203.0.113.9"):
+            scope = {
+                "type": "http",
+                "scheme": "http",
+                "client": (peer, 1),
+                "headers": [(b"x-forwarded-for", b"198.51.100.7"), (b"x-forwarded-proto", b"https")],
+            }
+            await ForwardedHeaders(inner)(scope, None, None)  # type: ignore[arg-type]
+        self.assertEqual(seen, [("198.51.100.7", "https"), ("203.0.113.9", "http")])
+
+    async def test_2026_12_30_a_passkey_login_keeps_its_own_challenge(self) -> None:
+        """Elke aanvraag om met een passkey in te loggen verving de uitdaging van de vorige."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        first, second = self.client_for(self.app), self.client_for(self.app)
+        challenges = [
+            (await self.post("/api/auth/login/options", client=client)).get_json()["options"]["challenge"] for client in (first, second, second)
+        ]
+        proof = {"credential": phone.get(challenges[0])}
+        self.assertEqual((await self.post("/api/auth/login/verify", proof, first)).status_code, 200)
+        self.assertEqual((await self.post("/api/auth/login/verify", proof, second)).status_code, 400, "een uitdaging werkt een keer")
+        self.assertEqual((await self.post("/api/auth/login/verify", {"credential": phone.get(challenges[1])}, second)).status_code, 200)
+
+    async def test_2026_12_30_a_passkey_counter_that_goes_back_is_logged(self) -> None:
+        """Een teller die terugloopt viel niet op. Inloggen blijft werken, ook met een passkey die altijd 0 meldt."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        for stored, logged in ((0, 0), (9, 1)):
+            with closing(db()) as conn, conn:
+                conn.execute("UPDATE passkey_credentials SET sign_count = ?", (stored,))
+            challenge = (await self.post("/api/auth/login/options")).get_json()["options"]["challenge"]
+            self.assertEqual((await self.post("/api/auth/login/verify", {"credential": phone.get(challenge)})).status_code, 200)
+            entries = (await self.admin.get("/api/audit?service=auth")).get_json()["entries"]
+            self.assertEqual(len(entries), logged)
+
+    async def test_2026_12_30_deleting_a_passkey_signs_out_the_other_devices(self) -> None:
+        """Wie met de verwijderde passkey was ingelogd, bleef ingelogd."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        other, anna = self.client_for(self.app), await self.join("anna")
+        challenge = (await self.post("/api/auth/login/options", client=other)).get_json()["options"]["challenge"]
+        await self.post("/api/auth/login/verify", {"credential": phone.get(challenge)}, other)
+        self.assertTrue(await self.signed_in(other))
+        self.assertEqual((await self.admin.delete(f"/api/auth/credentials/{test_users.b64(phone.credential_id)}")).status_code, 200)
+        self.assertEqual([await self.signed_in(client) for client in (self.admin, other, anna)], [True, False, True])
+
+    async def test_2026_12_30_an_older_session_confirms_before_it_adds_a_passkey(self) -> None:
+        """Een passkey toevoegen vroeg niets, hoe oud de sessie ook was. Vlak na het inloggen blijft dat zo."""
+        self.assertEqual((await self.post("/api/auth/register/options")).status_code, 200)
+        token = await auth.create_token("owner", "admin", auth_time=int(auth.utcnow().timestamp()) - 3600)
+        self.admin.set_cookie(auth.SESSION_COOKIE_NAME, token)
+        self.assertEqual((await self.post("/api/auth/register/options")).status_code, 403)
+        confirmed = await self.post("/api/auth/register/options", {"confirm": {"password": test_users.PASSWORD}})
+        self.assertEqual(confirmed.status_code, 200)
+
+    async def test_2026_12_30_logging_out_ends_a_bearer_session(self) -> None:
+        """Uitloggen met het token in de Authorization-header liet het token geldig."""
+        headers = {"Authorization": f"Bearer {await auth.create_token('owner', 'admin')}"}
+        client = self.client_for(self.app)
+        self.assertTrue((await client.get("/api/auth/status", headers=headers)).get_json()["authenticated"])
+        await client.post("/api/auth/logout", json={}, headers=headers)
+        self.assertFalse((await client.get("/api/auth/status", headers=headers)).get_json()["authenticated"])
+
+    async def test_2026_12_30_a_refused_passkey_gives_a_clear_message(self) -> None:
+        """De melding was de Engelse tekst van de bibliotheek; die staat nu in het log."""
+        phone = test_users.FakeAuthenticator(origin="https://elders.example")
+        with self.assertLogs("mealieshopper.auth", "WARNING") as seen:
+            response = await self.add_passkey(phone)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("De passkey is niet geaccepteerd", response.get_json()["error"])
+        self.assertNotIn("elders.example", response.text)
+        self.assertIn("elders.example", seen.output[0])
+
+    async def test_2026_12_30_registering_apps_makes_room_and_is_logged_in_moderation(self) -> None:
+        """Een volle lijst nieuwe AI-apps hield een echte app tegen, en elk geweigerd verzoek kreeg een regel in het auditlog."""
+        body = {"client_name": "App", "redirect_uris": ["https://app.example/cb"]}
+        for n in range(105):
+            headers = {"X-Forwarded-For": f"203.0.113.{n % 10 + 1}"}
+            self.assertEqual((await self.client_for(self.app).post("/oauth/register", json=body, headers=headers)).status_code, 201)
+        busy = [(await self.client_for(self.app).post("/oauth/register", json=body, headers=self.AWAY)).status_code for _ in range(25)]
+        self.assertEqual((busy.count(201), busy.count(429)), (20, 5), "per adres is er wel een grens")
+        for _ in range(100):
+            await self.client_for(self.app).post("/mcp", json={}, headers=self.AWAY)
+        self.assertLessEqual((await self.admin.get("/api/audit?service=mcp")).get_json()["total"], 105)
+
+
+class FirstRunTest20261230(AuthPasswordTestCase):
+    async def test_2026_12_30_a_public_address_needs_the_setup_code(self) -> None:
+        """De eerste bezoeker van een nieuwe installatie mocht vanaf elk adres de beheerder worden."""
+        body = {"username": "admin", "password": PASSWORD}
+        away = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "203.0.113.9"})
+        self.assertEqual(away.status_code, 403)
+        home = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "192.168.1.9"})
+        self.assertEqual(home.status_code, 200)

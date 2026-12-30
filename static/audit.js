@@ -14,12 +14,14 @@ const AUDIT_SERVICE_KEYS = {
   marleyspoon: "audit.service.marleyspoon",
   mcp: "audit.service.mcp",
   audit: "audit.service.audit",
+  auth: "audit.service.auth",
 };
 const AUDIT_KIND_KEYS = {
   outbound: "audit.kind.outbound",
   mcp: "audit.kind.mcp",
   oauth: "audit.kind.oauth",
   audit: "audit.kind.audit",
+  auth: "audit.kind.auth",
 };
 const AUDIT_SERVICES = Object.keys(AUDIT_SERVICE_KEYS);
 

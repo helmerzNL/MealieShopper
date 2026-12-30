@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
+import json
 import logging
 import os
 import secrets
@@ -33,6 +35,14 @@ SESSION_DAYS_DEFAULT = 90
 SESSION_RENEW_AFTER_SECONDS = 24 * 60 * 60
 # Hoe lang een sessie hooguit verlengd wordt, gerekend vanaf de inlog (`auth_time`): daarna log je hoe dan ook opnieuw in.
 SESSION_ABSOLUTE_SECONDS = 365 * 24 * 60 * 60
+# Zo lang na het inloggen vraagt een nieuwe manier om in te loggen (een passkey erbij) geen extra bevestiging.
+RECENT_SIGN_IN_SECONDS = 10 * 60
+# De cookie waaraan de app een browser herkent waarop een gebruiker eerder inlogde, een per gebruiker (`device_id`). Geen sessie:
+# hij geeft alleen een eigen teller voor mislukte inlogpogingen (auth_password.py).
+DEVICE_COOKIE_PREFIX = "ms_device_"
+DEVICE_COOKIE_PATH = "/api/auth"
+DEVICE_SECONDS = 365 * 24 * 60 * 60
+CHALLENGE_SECONDS = 5 * 60
 _INITIALIZED = False
 BUSY_SECONDS: float = 30.0  # zo lang wacht een verbinding op het slot van een andere schrijver (sqlite3 zelf: 5 s)
 MMAP_MB_DEFAULT: int = 1024  # zie `mmap_bytes`
@@ -757,6 +767,79 @@ async def current_session() -> tuple[str, int]:
     return str(payload.get("sid") or ""), int(payload.get("ep") or 0)
 
 
+async def recently_signed_in() -> bool:
+    """Of de sessie van deze aanvraag hooguit `RECENT_SIGN_IN_SECONDS` geleden met een inlog begon. Een verlenging telt niet."""
+    payload = await _session_payload()
+    signed_in: Any = payload.get("auth_time") or payload.get("iat") if payload else None
+    return signed_in is not None and utcnow().timestamp() - float(signed_in) <= RECENT_SIGN_IN_SECONDS
+
+
+async def _session_payload() -> dict[str, Any] | None:
+    token, _ = _request_token()
+    payload = await verify_token(token) if token else None
+    return None if not payload or payload.get("purpose") else payload
+
+
+async def sign_out_elsewhere(user: dict[str, Any]) -> str:
+    """Maakt alle sessies (en AI-tokens) van `user` ongeldig en geeft een nieuw token voor de sessie van deze aanvraag: dezelfde
+    `sid` en dezelfde inlogtijd, met de nieuwe sessieteller."""
+    payload = await _session_payload() or {}
+    epoch: int = await bump_session_epoch(user["id"])
+    return await create_token(
+        user["id"], user["username"], epoch=epoch, sid=payload.get("sid"), auth_time=payload.get("auth_time") or payload.get("iat")
+    )
+
+
+def _device_cookie(user_id: str) -> str:
+    return DEVICE_COOKIE_PREFIX + hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:12]
+
+
+async def _device_of(name: str) -> tuple[str, str]:
+    """(gebruiker, apparaat-id) uit een ondertekende apparaatcookie van deze aanvraag, of ("", "")."""
+    payload = await verify_token(request.cookies.get(name) or "")
+    if not payload or payload.get("purpose") != "device":
+        return "", ""
+    return str(payload.get("sub") or ""), str(payload.get("did") or "")
+
+
+async def device_id(user_id: str) -> str:
+    """Het id van deze browser als `user_id` er eerder inlogde, anders ""."""
+    owner, did = await _device_of(_device_cookie(user_id))
+    return did if owner == user_id else ""
+
+
+async def known_device() -> bool:
+    """Of er op deze browser eerder iemand inlogde."""
+    for name in request.cookies:
+        if name.startswith(DEVICE_COOKIE_PREFIX) and (await _device_of(name))[1]:
+            return True
+    return False
+
+
+async def remember_device(response: Any, user_id: str) -> None:
+    """Zet (of verlengt) de apparaatcookie van `user_id` op het antwoord van een geslaagde inlog."""
+    now: datetime = utcnow()
+    token: str = jwt.encode(
+        {
+            "purpose": "device",
+            "sub": user_id,
+            "did": await device_id(user_id) or secrets.token_hex(16),
+            "exp": now + timedelta(seconds=DEVICE_SECONDS),
+        },
+        await signing_secret(),
+        algorithm="HS256",
+    )
+    response.set_cookie(
+        _device_cookie(user_id),
+        token,
+        max_age=DEVICE_SECONDS,
+        httponly=True,
+        secure=request_is_secure(),
+        samesite="Lax",
+        path=DEVICE_COOKIE_PATH,
+    )
+
+
 async def current_user() -> dict[str, Any] | None:
     await ensure_db()
     token, from_cookie = _request_token()
@@ -796,6 +879,58 @@ async def is_owner() -> bool:
         return True
     user = await current_user()
     return bool(user and user["id"] == OWNER_ID)
+
+
+# De uitdaging (challenge) van een passkey hoort bij een poging, niet bij een gedeelde plek: de server ondertekent hem zelf, met
+# het doel en de vervaltijd erin, en bewaart hem niet. Zo kan niemand de uitdaging van een ander overschrijven of verdringen, en
+# kost een aanvraag zonder inlog geen rij. Alleen een geslaagde poging laat een rij achter (`use_challenge`), tot de uitdaging
+# verlopen is: daarmee werkt hij een keer.
+_NONCE_BYTES = 16
+_CHALLENGE_BYTES = _NONCE_BYTES + 8 + 32
+
+
+async def _challenge_mac(purpose: str, body: bytes) -> bytes:
+    return hmac.digest(await _derive("challenges"), purpose.encode("utf-8") + b"\0" + body, "sha256")
+
+
+async def issue_challenge(purpose: str) -> bytes:
+    """Een nieuwe uitdaging voor `purpose` ("login", "register:<gebruiker>"), `CHALLENGE_SECONDS` geldig."""
+    body: bytes = secrets.token_bytes(_NONCE_BYTES) + (int(utcnow().timestamp()) + CHALLENGE_SECONDS).to_bytes(8, "big")
+    return body + await _challenge_mac(purpose, body)
+
+
+async def answered_challenge(purpose: str, credential: Any) -> bytes | None:
+    """De uitdaging die `credential` beantwoordt (uit `clientDataJSON`), als deze server hem voor `purpose` uitgaf en hij niet
+    verlopen of gebruikt is. Anders None."""
+    try:
+        challenge: bytes = b64url_decode(json.loads(b64url_decode(credential["response"]["clientDataJSON"]))["challenge"])
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        return None
+    body: bytes = challenge[:-32]
+    if len(challenge) != _CHALLENGE_BYTES or not hmac.compare_digest(challenge[-32:], await _challenge_mac(purpose, body)):
+        return None
+    if int.from_bytes(body[_NONCE_BYTES:], "big") < utcnow().timestamp():
+        return None
+    async with connect() as conn:
+        used = await fetchone(conn, "SELECT 1 FROM auth_challenges WHERE key = ?", (_used_key(challenge),))
+    return None if used else challenge
+
+
+def _used_key(challenge: bytes) -> str:
+    return f"gebruikt:{challenge[:_NONCE_BYTES].hex()}"
+
+
+async def use_challenge(challenge: bytes) -> bool:
+    """Verbruikt een uitdaging na een geslaagde controle. False als een ander verzoek hem net eerder verbruikte."""
+    now: datetime = utcnow()
+    async with connect() as conn:
+        await conn.execute("DELETE FROM auth_challenges WHERE expires_at < ?", (now.isoformat(),))
+        cursor = await conn.execute(
+            "INSERT OR IGNORE INTO auth_challenges (key, challenge, expires_at) VALUES (?, ?, ?)",
+            (_used_key(challenge), b"", (now + timedelta(seconds=CHALLENGE_SECONDS)).isoformat()),
+        )
+        await conn.commit()
+        return cursor.rowcount == 1
 
 
 async def store_challenge(key: str, challenge: bytes) -> None:
@@ -842,8 +977,8 @@ async def check_registration(credential: dict[str, Any], challenge: bytes) -> tu
     """Controleert een nieuwe passkey met py_webauthn. Geeft (credential-id, COSE-sleutel, teller) of gooit een fout.
 
     Alleen ES256 (dat is wat de opties aanbieden). Aanwezigheid is verplicht, verificatie niet: een wachtwoordmanager
-    als Enpass ontgrendelt met zijn eigen hoofdwachtwoord en meldt de verificatievlag niet. De controle loopt in een
-    thread, net als bij `check_assertion`.
+    als Enpass ontgrendelt met zijn eigen hoofdwachtwoord en meldt de verificatievlag niet, en een beveiligingssleutel
+    zonder pincode kan het niet. De controle loopt in een thread, net als bij `check_assertion`.
     """
     return await asyncio.to_thread(_verify_registration, credential, challenge, rp_id(), rp_origins())
 
@@ -866,9 +1001,30 @@ async def check_assertion(credential: dict[str, Any], challenge: bytes, public_k
 
     Het nakijken van de handtekening loopt in een thread, buiten de event loop. De verwachte host en origins komen uit
     het verzoek, die lezen we vooraf. De tellercontrole staat uit (huidige teller 0): synced passkeys melden 0 en deze
-    app bewaarde de teller nooit om op te weigeren.
+    app bewaarde de teller nooit om op te weigeren. Een teller die terugloopt komt wel in het auditlog (`_note_sign_count`).
     """
     return await asyncio.to_thread(_verify_assertion, credential, challenge, public_key, rp_id(), rp_origins())
+
+
+async def _note_sign_count(stored: aiosqlite.Row, count: int) -> int:
+    """De teller om te bewaren. Loopt hij terug terwijl beide kanten tellen, dan werkt er misschien een kopie van de passkey: dat
+    komt in het auditlog. Weigeren doet de app niet, want niet elke wachtwoordmanager telt betrouwbaar door."""
+    before: int = int(stored["sign_count"] or 0)
+    if not before or not count or count > before:
+        return count
+    from . import audit  # lokaal: audit importeert dit module
+
+    log.warning("De teller van een passkey liep terug (%d na %d)", count, before)
+    await audit.record(
+        kind="auth",
+        service="auth",
+        action="passkey sign counter went back",
+        ok=False,
+        actor=f"app:{stored['username']}",
+        error="De teller van deze passkey liep terug / The counter of this passkey went back",
+        detail={"passkey": str(stored["credential_name"]), "before": before, "after": count, "ip": request.remote_addr or ""},
+    )
+    return before
 
 
 def forget_runtime_state() -> None:
@@ -917,6 +1073,9 @@ async def cookie_response(payload: dict[str, Any], token: str | None = None, sta
     result = await make_response(jsonify(payload), status)
     if token:
         set_session_cookie(result, token)
+        payload_of_token = await verify_token(token)
+        if payload_of_token:
+            await remember_device(result, str(payload_of_token["sub"]))
     return result
 
 
@@ -929,6 +1088,7 @@ async def renew_session_cookie(response: Any) -> Any:
     set_session_cookie(
         response, await create_token(renew["user_id"], renew["username"], epoch=renew["epoch"], sid=renew["sid"], auth_time=renew["auth_time"])
     )
+    await remember_device(response, renew["user_id"])
     return response
 
 
@@ -936,6 +1096,16 @@ async def clear_cookie_response(payload: dict[str, Any]):
     result = await make_response(jsonify(payload))
     result.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=request_is_secure(), samesite="Lax")
     return result
+
+
+def _passkey_refused(exc: Exception) -> tuple[Any, int]:
+    """Een passkey die de controle niet haalt. De reden staat in het log, niet in het antwoord."""
+    log.warning("Een passkey is niet geaccepteerd: %s: %r", type(exc).__name__, str(exc)[:500])
+    text = tr(
+        "De passkey is niet geaccepteerd. Probeer het opnieuw; de reden staat in het log van de server.",
+        "The passkey was not accepted. Try again; the reason is in the server log.",
+    )
+    return jsonify({"error": text}), 400
 
 
 def register_routes(app: Quart) -> None:
@@ -1003,14 +1173,38 @@ def register_routes(app: Quart) -> None:
                 return jsonify({"error": tr("Je kunt de laatste passkey niet verwijderen.", "You cannot delete the last passkey.")}), 400
             await conn.execute("DELETE FROM passkey_credentials WHERE id=?", (credential_id,))
             await conn.commit()
-        return jsonify({"status": "deleted", "remaining": await passkey_count(uid)})
+        # Wie met deze passkey binnen is, logt overal uit, net als bij een nieuw wachtwoord; alleen deze sessie blijft.
+        user = await current_user()
+        token = await sign_out_elsewhere(user) if user else None
+        if not user:
+            await bump_session_epoch(uid)
+        return await cookie_response({"status": "deleted", "remaining": await passkey_count(uid)}, token)
+
+    @app.post("/api/auth/confirm/options")
+    async def confirm_options():
+        """De uitdaging voor de passkey waarmee een ingelogde gebruiker bevestigt wie hij is (`auth_password.confirm_identity`)."""
+        user = await current_user()
+        if not user or not await passkey_count(user["id"]):
+            return jsonify({"error": tr("Bevestigen met een passkey kan hier niet.", "Confirming with a passkey is not possible here.")}), 400
+        return jsonify(
+            {
+                "status": "ok",
+                "options": {
+                    "challenge": b64url_encode(await issue_challenge(f"confirm:{user['id']}")),
+                    "timeout": 60000,
+                    "rpId": rp_id(),
+                    "allowCredentials": [{"type": "public-key", "id": row["id"]} for row in await credential_rows(user["id"])],
+                    "userVerification": "preferred",
+                },
+            }
+        )
 
     @app.post("/api/auth/register/options")
     async def register_options():
         if not auth_enabled():
             return jsonify({"error": tr("Inloggen met een passkey staat uit.", "Passkey sign-in is disabled.")}), 400
         body = await request_body.json_object()
-        from . import users  # lokaal: users importeert dit module
+        from . import auth_password, first_run, users  # lokaal: die importeren dit module
 
         invite = None
         if body.get("invite"):
@@ -1021,6 +1215,8 @@ def register_routes(app: Quart) -> None:
                 ), 404
         elif await credentials_exist() and await auth_required() and not await current_user():
             return jsonify({"error": tr("Log eerst in om nog een passkey toe te voegen.", "Sign in first to add another passkey.")}), 401
+        elif refused := await first_run.refuse(body) or await auth_password.confirm_identity(body.get("confirm")):
+            return refused
 
         credential_name = str(body.get("credentialName") or body.get("credential_name") or "Owner passkey").strip()
         if invite:
@@ -1034,8 +1230,7 @@ def register_routes(app: Quart) -> None:
             current = await current_user()
             # Alleen de eigenaar kan zijn naam wijzigen; een gewone gebruiker houdt zijn eigen naam.
             username = (str(body.get("username") or "admin").strip() or "admin") if user_id == OWNER_ID or not current else current["username"]
-        challenge = make_challenge()
-        await store_challenge(f"register:{user_id}", challenge)
+        challenge = await issue_challenge(f"register:{user_id}")
         async with connect() as conn:
             rows = await conn.execute_fetchall("SELECT id FROM passkey_credentials WHERE user_id=? ORDER BY created_at", (user_id,))
 
@@ -1057,7 +1252,7 @@ def register_routes(app: Quart) -> None:
         if not auth_enabled():
             return jsonify({"error": tr("Inloggen met een passkey staat uit.", "Passkey sign-in is disabled.")}), 400
         body = await request_body.json_object()
-        from . import users  # lokaal: users importeert dit module
+        from . import first_run, users  # lokaal: die importeren dit module
 
         invite = None
         if body.get("invite"):
@@ -1071,12 +1266,14 @@ def register_routes(app: Quart) -> None:
         else:
             if await credentials_exist() and await auth_required() and not await current_user():
                 return jsonify({"error": tr("Log eerst in om nog een passkey toe te voegen.", "Sign in first to add another passkey.")}), 401
+            if refused := await first_run.refuse(body):
+                return refused
             user_id = await acting_user_id()  # een passkey kun je alleen voor jezelf toevoegen
             current = await current_user()
             username = (str(body.get("username") or "admin").strip() or "admin") if user_id == OWNER_ID or not current else current["username"]
         credential_name = str(body.get("credentialName") or body.get("credential_name") or "Owner passkey").strip()
         credential = body.get("credential") or {}
-        challenge = await pop_challenge(f"register:{user_id}")
+        challenge = await answered_challenge(f"register:{user_id}", credential)
         if not challenge:
             return jsonify({"error": tr("Deze inlogpoging is verlopen. Probeer het opnieuw.", "This sign-in attempt has expired. Try again.")}), 400
 
@@ -1084,7 +1281,9 @@ def register_routes(app: Quart) -> None:
             credential_id, cose_key_bytes, sign_count = await check_registration(credential, challenge)
             credential_id_b64 = b64url_encode(credential_id)
         except Exception as exc:
-            return jsonify({"error": f"Verification failed: {exc}"}), 400
+            return _passkey_refused(exc)
+        if not await use_challenge(challenge):
+            return jsonify({"error": tr("Deze inlogpoging is verlopen. Probeer het opnieuw.", "This sign-in attempt has expired. Try again.")}), 400
 
         def already_registered():
             text = tr("Deze passkey is al geregistreerd. Gebruik een andere passkey.", "This passkey is already registered. Use a different passkey.")
@@ -1135,6 +1334,7 @@ def register_routes(app: Quart) -> None:
             await users.consume_invite(invite["id"])
         elif user_id == OWNER_ID:
             await set_setting(SETTING_AUTH_MODE, "passkey")
+            await first_run.finish()
         token = await create_token(user_id, username)
         return await cookie_response({"status": "ok", "username": username}, token)
 
@@ -1147,8 +1347,7 @@ def register_routes(app: Quart) -> None:
             rows = await conn.execute_fetchall("SELECT id FROM passkey_credentials ORDER BY created_at")
         if not rows:
             return jsonify({"error": tr("Er is nog geen passkey ingesteld.", "No passkey has been set up yet.")}), 400
-        challenge = make_challenge()
-        await store_challenge("login", challenge)
+        challenge = await issue_challenge("login")
         return jsonify(
             {
                 "status": "ok",
@@ -1171,7 +1370,7 @@ def register_routes(app: Quart) -> None:
         if not isinstance(credential, dict):
             credential = {}
         credential_id = str(credential.get("id") or "")
-        challenge = await pop_challenge("login")
+        challenge = await answered_challenge("login", credential)
         if not credential_id:
             return jsonify({"error": tr("De passkey ontbreekt in het verzoek.", "The passkey is missing from the request.")}), 400
         if not challenge:
@@ -1194,7 +1393,10 @@ def register_routes(app: Quart) -> None:
         try:
             new_sign_count = await check_assertion(credential, challenge, bytes(stored["public_key"]))
         except Exception as exc:
-            return jsonify({"error": f"Verification failed: {exc}"}), 400
+            return _passkey_refused(exc)
+        if not await use_challenge(challenge):
+            return jsonify({"error": tr("Deze inlogpoging is verlopen. Probeer het opnieuw.", "This sign-in attempt has expired. Try again.")}), 400
+        new_sign_count = await _note_sign_count(stored, new_sign_count)
 
         async with connect() as conn:
             await conn.execute(
@@ -1207,8 +1409,10 @@ def register_routes(app: Quart) -> None:
 
     @app.post("/api/auth/logout")
     async def logout():
-        token = str(request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
-        if token:
+        cookie = str(request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+        header = request.headers.get("Authorization", "")
+        bearer = header[7:].strip() if header.startswith("Bearer ") else ""
+        for token in filter(None, dict.fromkeys((cookie, bearer))):
             sid = await revoke_session(token)  # de cookie wissen is niet genoeg: het token zelf blijft anders geldig tot hij verloopt
             if sid:
                 from . import push  # lokaal: push importeert dit module

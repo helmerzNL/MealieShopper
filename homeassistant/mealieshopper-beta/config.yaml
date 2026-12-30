@@ -36,6 +36,7 @@ schema:
   update_check: bool?
   audit_log: bool?
   audit_retention_days: int(0,3650)?
+  trusted_proxies: str?
   rp_id: str?
   rp_origins: str?
   rp_name: str?

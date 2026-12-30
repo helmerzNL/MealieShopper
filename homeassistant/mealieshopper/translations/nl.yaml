@@ -44,6 +44,9 @@ configuration:
   audit_retention_days:
     name: Bewaartijd auditlog (dagen)
     description: Na hoeveel dagen regels worden gewist. Standaard 30; 0 wist nooit uit zichzelf.
+  trusted_proxies:
+    name: Vertrouwde reverse proxy
+    description: Adres of netwerk van je reverse proxy, met komma's ertussen. Leeg vertrouwt elk privé-adres; alleen nodig bij een proxy op een openbaar adres of om het strenger te zetten.
   rp_id:
     name: Hostnaam voor passkeys
     description: Alleen voor passkeys, met een eigen domeinnaam en HTTPS. Alleen de hostnaam, zonder schema of poort.

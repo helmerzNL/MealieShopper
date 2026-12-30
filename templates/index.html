@@ -237,6 +237,21 @@
         </div>
       </div>
     </dialog>
+
+    <dialog id="identity-dialog" class="product-dialog" aria-labelledby="identity-dialog-title">
+      <form class="product-dialog__inner auth-form" id="identity-form" autocomplete="on">
+        <h3 id="identity-dialog-title" data-i18n="identity.title">Bevestig dat jij het bent</h3>
+        <p class="muted" data-i18n="identity.text">Je bent al een tijdje ingelogd. Voor een nieuwe manier om in te loggen vragen we een bevestiging.</p>
+        <label class="field" id="identity-password-field"><span data-i18n="identity.password">Je wachtwoord</span><input class="input" id="identity-password" type="password" autocomplete="current-password"></label>
+        <label class="field" id="identity-code-field"><span data-i18n="identity.code">Code uit je authenticator-app, of een herstelcode</span><input class="input" id="identity-code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+        <div class="message" id="identity-message"></div>
+        <div class="product-dialog__actions">
+          <button class="button button--secondary" type="button" id="identity-cancel" data-i18n="common.cancel">Annuleren</button>
+          <button class="button button--secondary" type="button" id="identity-passkey" data-i18n="identity.passkey">Bevestig met een passkey</button>
+          <button class="button" type="submit" id="identity-submit" data-i18n="common.confirm">Bevestigen</button>
+        </div>
+      </form>
+    </dialog>
     <div class="toasts" id="toasts"></div>
     <!-- De kooktimers (cook_timers.js): zweven rechtsonder, en verhuizen mee naar het bovenste open venster. -->
     <section class="cook-timers" id="cook-timers" aria-label="Kooktimers" data-i18n-attr="aria-label:cook.timers" data-worker="{{ url_for('static', filename='cook_sw.js', v=config.ASSET_VERSION) }}" hidden></section>
@@ -2208,6 +2223,7 @@
               <option value="marleyspoon" data-i18n="audit.service.marleyspoon">Marley Spoon</option>
               <option value="mcp" data-i18n="audit.service.mcp">AI-assistenten (MCP)</option>
               <option value="audit" data-i18n="audit.service.audit">Auditlog</option>
+              <option value="auth" data-i18n="audit.service.auth">Inloggen</option>
             </select>
             <select id="audit-status" class="store-select" aria-label="Uitkomst" data-i18n-attr="aria-label:audit.filter.status">
               <option value="" data-i18n="audit.status.all">Alles</option>

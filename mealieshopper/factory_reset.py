@@ -10,7 +10,7 @@ Veiligheid in het kort:
 - Alleen de beheerder (`/api/system` staat in `auth.ADMIN_PREFIXES`).
 - Een ingelogde sessie is niet genoeg: de aanvraag moet zelf bewijzen dat de beheerder erachter zit, met het
   wachtwoord (en de code bij tweestapsverificatie) of met een passkey, en met het getypte woord `RESET`.
-- Foute pogingen tellen mee voor dezelfde begrenzing als inloggen.
+- Foute pogingen zijn begrensd per gebruiker, zoals bij een nieuw wachtwoord (`auth_password.user_limits`).
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ import os
 import shutil
 import signal
 from pathlib import Path
-from typing import Any
 
 from quart import Quart, jsonify
 
@@ -104,38 +103,6 @@ async def _owner_methods() -> dict[str, bool]:
     }
 
 
-async def _check_passkey(uid: str, credential: Any) -> auth_password.ErrorReply | None:
-    """None als de passkey van de beheerder de uitdaging goed ondertekende, anders het foutantwoord.
-
-    Onder hetzelfde slot als inloggen: gelijktijdige pogingen tellen een voor een mee voor de begrenzing.
-    """
-    credential = credential if isinstance(credential, dict) else {}
-    async with auth_password.attempt_lock():
-        if await auth_password.locked_seconds():
-            return await auth_password._too_many()
-        challenge = await auth.pop_challenge(f"reset:{uid}")
-        if not challenge:
-            return jsonify({"error": tr("Deze bevestiging is verlopen. Probeer het opnieuw.", "This confirmation has expired. Try again.")}), 400
-        async with (
-            auth.connect() as conn,
-            conn.execute(
-                "SELECT public_key FROM passkey_credentials WHERE id = ? AND user_id = ?",
-                (str(credential.get("id") or ""), uid),
-            ) as cursor,
-        ):
-            stored = await cursor.fetchone()
-        try:
-            if not stored:
-                raise ValueError("Unknown credential")
-            # De webauthn-controle is rekenwerk: in een thread, met een kopie van de context (voor `request`).
-            await auth.check_assertion(credential, challenge, bytes(stored["public_key"]))
-        except Exception:  # noqa: BLE001 - elke afwijking in de ondertekening is een mislukte bevestiging
-            await auth_password.register_failure()
-            return jsonify({"error": tr("De passkey is niet geaccepteerd.", "The passkey was not accepted.")}), 403
-        await auth_password.reset_failures()
-    return None
-
-
 def register_routes(app: Quart) -> None:
     @app.get("/api/system/factory-reset")
     async def factory_reset_info():
@@ -184,7 +151,8 @@ def register_routes(app: Quart) -> None:
             if not user or user["id"] != auth.OWNER_ID:
                 return jsonify({"error": tr("Dit kan alleen de beheerder.", "Only the administrator can do this.")}), 403
             if body.get("credential"):
-                wrong = await _check_passkey(user["id"], body.get("credential"))
+                uid: str = user["id"]
+                wrong = await auth_password.check_passkey(uid, body.get("credential"), lambda: auth.pop_challenge(f"reset:{uid}"))
             elif (await _owner_methods())["password"]:
                 wrong = await auth_password.reauthenticate(user["id"], body)
             else:

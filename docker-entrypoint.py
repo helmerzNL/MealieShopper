@@ -34,6 +34,7 @@ OPTION_ENV = {
     "update_check": "MEALIESHOPPER_UPDATE_CHECK",
     "audit_log": "MEALIESHOPPER_AUDIT_LOG",
     "audit_retention_days": "MEALIESHOPPER_AUDIT_RETENTION_DAYS",
+    "trusted_proxies": "MEALIESHOPPER_TRUSTED_PROXIES",
     "rp_id": "RP_ID",
     "rp_origins": "RP_ORIGINS",
     "rp_name": "RP_NAME",

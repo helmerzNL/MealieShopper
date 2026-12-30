@@ -94,9 +94,9 @@ $("#oidc-link").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const data = await jsonFetch("/api/auth/oidc/link", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-OIDC-Action": "link" }, body: "{}",
-    });
+    const data = await withIdentityCheck((extra) => jsonFetch("/api/auth/oidc/link", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-OIDC-Action": "link" }, body: JSON.stringify(extra),
+    }));
     window.location.assign(data.url);
   } catch (error) {
     message("#oidc-profile-message", error.message);

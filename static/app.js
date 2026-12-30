@@ -203,7 +203,9 @@ async function jsonFetch(url, options = {}) {
   }
   if (/^\/api\/(?:ah|picnic|jumbo|crisp|offers)\//.test(String(url)) && typeof queueConnectorStatus === "function") queueConnectorStatus();
   if (!response.ok) {
-    throw new Error(data.error || t("err.generic"));
+    const failure = new Error(data.error || t("err.generic"));
+    failure.data = data; // wat de server nog meer meldt, zoals `confirmRequired` (withIdentityCheck)
+    throw failure;
   }
   return data;
 }
@@ -503,13 +505,86 @@ function startRouter() {
   if (typeof routerStart === "function") routerStart();
 }
 
-async function registerPasskey({ username, credentialName, messageTarget, invite }) {
-  message(messageTarget, t("passkey.waiting"), "info");
-  const payload = await jsonFetch("/api/auth/register/options", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, credentialName, invite }),
+// Een uitdaging van de server laten ondertekenen met een passkey die je al hebt. Geeft het antwoord als gewone JSON.
+async function answerWithPasskey(url) {
+  const { options } = await jsonFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  options.challenge = base64urlToBuffer(options.challenge);
+  options.allowCredentials = (options.allowCredentials || []).map((credential) => ({ ...credential, id: base64urlToBuffer(credential.id) }));
+  return publicKeyCredentialToJSON(await navigator.credentials.get({ publicKey: options }));
+}
+
+// Een nieuwe manier om in te loggen vraagt een bevestiging als je langer geleden inlogde. `send(extra)` doet het verzoek; vraagt de
+// server om een bevestiging (`confirmRequired`), dan opent het venster en gaat hetzelfde verzoek opnieuw, met `extra.confirm`.
+async function withIdentityCheck(send) {
+  try {
+    return await send({});
+  } catch (error) {
+    if (!error.data?.confirmRequired) throw error;
+    return askIdentity(error.data.methods || {}, send);
+  }
+}
+
+function askIdentity(methods, send) {
+  const dialog = $("#identity-dialog");
+  const form = $("#identity-form");
+  const passkey = Boolean(methods.passkey) && !webauthnUnavailableReason();
+  form.reset();
+  message("#identity-message", "");
+  $("#identity-password-field").hidden = !methods.password;
+  $("#identity-code-field").hidden = !(methods.password && methods.mfa);
+  $("#identity-submit").hidden = !methods.password;
+  $("#identity-passkey").hidden = !passkey;
+  if (!methods.password && !passkey) message("#identity-message", t("identity.elsewhere"), "warning");
+  return new Promise((resolve, reject) => {
+    let outcome = null;
+    const attempt = async (proof) => {
+      const buttons = [$("#identity-submit"), $("#identity-passkey")];
+      buttons.forEach((button) => (button.disabled = true));
+      message("#identity-message", "");
+      try {
+        outcome = { value: await send({ confirm: await proof() }) };
+        dialog.close();
+      } catch (error) {
+        message("#identity-message", error.name === "NotAllowedError" ? t("passkey.cancelled") : error.message);
+      } finally {
+        buttons.forEach((button) => (button.disabled = false));
+      }
+    };
+    const onSubmit = (event) => {
+      event.preventDefault();
+      attempt(async () => ({ password: $("#identity-password").value, code: $("#identity-code").value.trim() }));
+    };
+    const onPasskey = () => attempt(async () => ({ credential: await answerWithPasskey("/api/auth/confirm/options") }));
+    const onCancel = () => dialog.close();
+    form.addEventListener("submit", onSubmit);
+    $("#identity-passkey").addEventListener("click", onPasskey);
+    $("#identity-cancel").addEventListener("click", onCancel);
+    dialog.addEventListener(
+      "close",
+      () => {
+        form.removeEventListener("submit", onSubmit);
+        $("#identity-passkey").removeEventListener("click", onPasskey);
+        $("#identity-cancel").removeEventListener("click", onCancel);
+        form.reset();
+        if (outcome) resolve(outcome.value);
+        else reject(new Error(t("identity.cancelled")));
+      },
+      { once: true }
+    );
+    dialog.showModal();
+    (methods.password ? $("#identity-password") : passkey ? $("#identity-passkey") : $("#identity-cancel")).focus();
   });
+}
+
+async function registerPasskey({ username, credentialName, messageTarget, invite, setupCode }) {
+  message(messageTarget, t("passkey.waiting"), "info");
+  const payload = await withIdentityCheck((extra) =>
+    jsonFetch("/api/auth/register/options", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, credentialName, invite, setupCode, ...extra }),
+    })
+  );
   const options = payload.options;
   options.challenge = base64urlToBuffer(options.challenge);
   options.user.id = base64urlToBuffer(options.user.id);
@@ -526,6 +601,7 @@ async function registerPasskey({ username, credentialName, messageTarget, invite
       username,
       credentialName,
       invite,
+      setupCode,
       credential: publicKeyCredentialToJSON(credential),
     }),
   });
@@ -560,22 +636,11 @@ async function deletePasskey(credentialId) {
 
 async function loginWithPasskey() {
   message("#auth-message", t("passkey.waiting"), "info");
-  const payload = await jsonFetch("/api/auth/login/options", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  });
-  const options = payload.options;
-  options.challenge = base64urlToBuffer(options.challenge);
-  options.allowCredentials = (options.allowCredentials || []).map((credential) => ({
-    ...credential,
-    id: base64urlToBuffer(credential.id),
-  }));
-  const credential = await navigator.credentials.get({ publicKey: options });
+  const credential = await answerWithPasskey("/api/auth/login/options");
   await jsonFetch("/api/auth/login/verify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ credential: publicKeyCredentialToJSON(credential) }),
+    body: JSON.stringify({ credential }),
   });
   message("#auth-message", t("auth.logged_in"), "success");
   await refreshAuthStatus();

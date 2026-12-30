@@ -7,7 +7,8 @@ wachtwoord en eigen MFA; de sessie is dezelfde cookie als bij een passkey.
 Veiligheid in het kort:
 - Wachtwoorden worden met scrypt gehasht (eigen zout per wachtwoord), nooit bewaard of gelogd.
 - Een foute poging kost altijd evenveel rekentijd, ook bij een onbekende gebruikersnaam.
-- Pogingen worden per IP-adres en in totaal begrensd, en de teller staat in de database.
+- Mislukte pogingen zijn begrensd, en de tellers staan in de database (zie `login_limits`): zonder inlog per adres en samen, op
+  een browser waarop je eerder inlogde met een eigen teller, en voor wie al is ingelogd een teller per gebruiker.
 - Het TOTP-geheim staat versleuteld in de database; een code werkt maar één keer.
 - Herstelcodes (16 tekens, 80 bit) worden alleen als SHA-256 bewaard en werken één keer.
 - Een nieuw wachtwoord of een uitgezette MFA maakt alle sessies van die gebruiker ongeldig.
@@ -24,6 +25,8 @@ import secrets
 import struct
 import time
 import weakref
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -32,7 +35,7 @@ import aiosqlite
 import jwt
 from quart import Quart, Response, jsonify, request
 
-from . import auth, request_body
+from . import auth, forwarded, request_body
 from .i18n import tr
 
 OWNER_ID = auth.OWNER_ID
@@ -224,17 +227,41 @@ def attempt_lock() -> asyncio.Lock:
     return lock
 
 
-def _client_keys() -> list[str]:
-    return [f"ip:{request.remote_addr or 'onbekend'}", "alle"]
+@dataclass(frozen=True)
+class Limit:
+    """Een teller voor mislukte pogingen: `maximum` binnen `ATTEMPT_WINDOW`, daarna `LOCK_DURATION` dicht."""
+
+    key: str
+    maximum: int
 
 
-async def locked_seconds() -> int:
+async def login_limits(user_id: str | None) -> list[Limit]:
+    """De tellers voor een inlogpoging op het account `user_id` (None als de naam niet bestaat). De eerste is van de bezoeker
+    zelf: die begint na een geslaagde poging opnieuw.
+
+    Een browser waarop deze gebruiker eerder inlogde (`auth.device_id`) telt alleen voor zichzelf. Zo kan een ander, hoeveel
+    pogingen hij ook doet, die browser niet buitensluiten, ook niet als de proxy iedereen hetzelfde adres geeft. Elke andere
+    bezoeker telt per adres en met iedereen samen, het eigen netwerk apart van de rest: pogingen van buiten sluiten thuis
+    niemand buiten."""
+    device: str = await auth.device_id(user_id) if user_id else ""
+    if device:
+        return [Limit(f"apparaat:{device}", ATTEMPTS_PER_WINDOW)]
+    everyone: str = "alle:eigen-netwerk" if forwarded.is_local_address(request.remote_addr) else "alle"
+    return [Limit(f"ip:{forwarded.address_group(request.remote_addr)}", ATTEMPTS_PER_WINDOW), Limit(everyone, ATTEMPTS_PER_WINDOW_TOTAL)]
+
+
+def user_limits(user_id: str) -> list[Limit]:
+    """De teller voor een ingelogde gebruiker die zijn wachtwoord, code of passkey opnieuw geeft: van hem alleen."""
+    return [Limit(f"gebruiker:{user_id}", ATTEMPTS_PER_WINDOW)]
+
+
+async def locked_seconds(limits: list[Limit]) -> int:
     """Hoeveel seconden je nog moet wachten (0 = je mag proberen)."""
     now = auth.utcnow()
     remaining = 0
     async with auth.connect() as conn:
-        for key in _client_keys():
-            async with conn.execute("SELECT locked_until FROM login_attempts WHERE key = ?", (key,)) as cursor:
+        for limit in limits:
+            async with conn.execute("SELECT locked_until FROM login_attempts WHERE key = ?", (limit.key,)) as cursor:
                 row = await cursor.fetchone()
             if row and row["locked_until"]:
                 until = datetime.fromisoformat(row["locked_until"])
@@ -242,14 +269,18 @@ async def locked_seconds() -> int:
     return max(0, remaining)
 
 
-async def register_failure() -> None:
+async def register_failure(limits: list[Limit]) -> None:
     now = auth.utcnow()
-    limits = {"alle": ATTEMPTS_PER_WINDOW_TOTAL}
     async with auth.connect() as conn:
         # Lezen en schrijven in een transactie: een ander proces kan er geen telling tussen schuiven.
         await conn.execute("BEGIN IMMEDIATE")
-        for key in _client_keys():
-            limit = limits.get(key, ATTEMPTS_PER_WINDOW)
+        # Tellers waarvan het venster en de blokkade voorbij zijn, zeggen niets meer.
+        await conn.execute(
+            "DELETE FROM login_attempts WHERE window_start < ? AND (locked_until IS NULL OR locked_until < ?)",
+            ((now - ATTEMPT_WINDOW).isoformat(), now.isoformat()),
+        )
+        for limit in limits:
+            key = limit.key
             async with conn.execute("SELECT failures, window_start FROM login_attempts WHERE key = ?", (key,)) as cursor:
                 row = await cursor.fetchone()
             failures, start = 0, now
@@ -259,7 +290,7 @@ async def register_failure() -> None:
                 if now - start > ATTEMPT_WINDOW:
                     failures, start = 0, now
             failures += 1
-            locked_until = (now + LOCK_DURATION).isoformat() if failures >= limit else None
+            locked_until = (now + LOCK_DURATION).isoformat() if failures >= limit.maximum else None
             await conn.execute(
                 """
                 INSERT INTO login_attempts (key, failures, window_start, locked_until) VALUES (?, ?, ?, ?)
@@ -271,13 +302,13 @@ async def register_failure() -> None:
         await conn.commit()
 
 
-async def reset_failures() -> None:
-    """Na een geslaagde login telt alleen het eigen IP-adres weer vanaf nul."""
-    await _execute("DELETE FROM login_attempts WHERE key = ?", (_client_keys()[0],))
+async def reset_failures(limits: list[Limit]) -> None:
+    """Na een geslaagde poging telt alleen de eigen teller weer vanaf nul, niet die van iedereen samen."""
+    await _execute("DELETE FROM login_attempts WHERE key = ?", (limits[0].key,))
 
 
-async def _too_many() -> Response:
-    seconds = await locked_seconds()
+async def too_many(limits: list[Limit]) -> Response:
+    seconds = await locked_seconds(limits)
     minutes = max(1, (seconds + 59) // 60)
     response = jsonify(
         {
@@ -447,14 +478,15 @@ async def _needs_session() -> ErrorReply | None:
 async def reauthenticate(user_id: str, body: dict[str, Any]) -> ErrorReply | None:
     """Vraagt een ingelogde gebruiker om nog eens te bewijzen wie hij is: wachtwoord (`password`) en, bij
     tweestapsverificatie, ook de code (`code`, of een herstelcode). None als het klopt; anders het foutantwoord.
-    Telt mee voor dezelfde begrenzing als inloggen."""
+    Mislukte pogingen tellen voor deze gebruiker alleen (`user_limits`)."""
     if not await auth.password_configured(user_id):
         return _json_error(tr("Er is geen wachtwoord ingesteld.", "No password is set."), 400)
+    limits = user_limits(user_id)
     async with attempt_lock():
-        if await locked_seconds():
-            return await _too_many()
+        if await locked_seconds(limits):
+            return await too_many(limits)
         if not await _matches(str(body.get("password") or ""), await _stored_hash(user_id)):
-            await register_failure()
+            await register_failure(limits)
             return _json_error(tr("Het wachtwoord klopt niet.", "The password is incorrect."), 403)
         if await auth.mfa_enabled(user_id):
             code = str(body.get("code") or "").strip()
@@ -470,17 +502,89 @@ async def reauthenticate(user_id: str, body: dict[str, Any]) -> ErrorReply | Non
             if counter is not None:
                 await _save_last_counter(user_id, counter)
             elif not await _use_recovery_code(user_id, code):
-                await register_failure()
+                await register_failure(limits)
                 return _json_error(tr("Deze code klopt niet.", "This code is incorrect."), 403)
-        await reset_failures()
+        await reset_failures(limits)
     return None
+
+
+async def check_passkey(user_id: str, credential: Any, take_challenge: Callable[[], Awaitable[bytes | None]]) -> ErrorReply | None:
+    """None als een passkey van deze ingelogde gebruiker de uitdaging goed ondertekende, anders het foutantwoord.
+
+    `take_challenge` geeft de uitdaging, een keer. Onder hetzelfde slot als inloggen: gelijktijdige pogingen tellen een voor een
+    mee voor de begrenzing."""
+    credential = credential if isinstance(credential, dict) else {}
+    limits = user_limits(user_id)
+    async with attempt_lock():
+        if await locked_seconds(limits):
+            return await too_many(limits)
+        challenge = await take_challenge()
+        if not challenge:
+            return _json_error(tr("Deze bevestiging is verlopen. Probeer het opnieuw.", "This confirmation has expired. Try again."), 400)
+        stored = await _fetchone(
+            "SELECT public_key FROM passkey_credentials WHERE id = ? AND user_id = ?", (str(credential.get("id") or ""), user_id)
+        )
+        try:
+            if not stored:
+                raise ValueError("Unknown credential")
+            # De webauthn-controle is rekenwerk: in een thread, met een kopie van de context (voor `request`).
+            await auth.check_assertion(credential, challenge, bytes(stored["public_key"]))
+        except Exception:  # noqa: BLE001 - elke afwijking in de ondertekening is een mislukte bevestiging
+            await register_failure(limits)
+            return _json_error(tr("De passkey is niet geaccepteerd.", "The passkey was not accepted."), 403)
+        await reset_failures(limits)
+    return None
+
+
+async def confirm_identity(confirm: Any) -> ErrorReply | None:
+    """Voor een ingelogde gebruiker die een manier om in te loggen toevoegt: None als hij net inlogde of met `confirm` bewijst wie
+    hij is (`{password, code}` of `{credential}` van een passkey die hij al heeft), anders het foutantwoord.
+
+    Zonder sessie (de eerste start, of een installatie zonder inlog) valt er niets te bevestigen. Wie geen wachtwoord of passkey
+    heeft (alleen OIDC) logt opnieuw in; een account zonder enige manier om in te loggen houden we niet tegen."""
+    user = await auth.current_user()
+    if not user or not await auth.auth_required() or await auth.recently_signed_in():
+        return None
+    uid = user["id"]
+    methods = {
+        "password": await auth.password_configured(uid),
+        "mfa": await auth.mfa_enabled(uid),
+        "passkey": await auth.passkey_count(uid) > 0,
+    }
+    if not (methods["password"] or methods["passkey"]):
+        if not await _count_oidc(uid):
+            return None
+        return _json_error(
+            tr("Log eerst uit en opnieuw in. Daarna kan dit 10 minuten lang.", "Sign out and in again first. You then have 10 minutes to do this."),
+            403,
+        )
+    if not isinstance(confirm, dict) or not (confirm.get("password") or confirm.get("credential")):
+        return jsonify(
+            {
+                "error": tr("Bevestig eerst dat jij het bent.", "First confirm that it is you."),
+                "confirmRequired": True,
+                "methods": methods,
+            }
+        ), 403
+    if not confirm.get("credential"):
+        return await reauthenticate(uid, confirm)
+
+    async def take_challenge() -> bytes | None:
+        challenge = await auth.answered_challenge(f"confirm:{uid}", confirm["credential"])
+        return challenge if challenge and await auth.use_challenge(challenge) else None
+
+    return await check_passkey(uid, confirm["credential"], take_challenge)
+
+
+async def _count_oidc(user_id: str) -> bool:
+    return await _fetchone("SELECT 1 FROM oidc_identities WHERE user_id = ?", (user_id,)) is not None
 
 
 def register_routes(app: Quart) -> None:
     @app.post("/api/auth/open")
     async def auth_open():
         """Bewust zonder inloggen verder; alleen op een nieuwe installatie, en alleen met bevestiging."""
-        from . import onboarding
+        from . import first_run, onboarding
 
         body = await request_body.json_object()
         if not auth.auth_enabled():
@@ -491,14 +595,17 @@ def register_routes(app: Quart) -> None:
             return _json_error(tr("Er is al een manier om in te loggen ingesteld.", "A way to log in is already set up."), 409)
         if body.get("confirm") is not True:
             return _json_error(tr("Bevestig dat je zonder beveiliging verder wilt.", "Confirm that you want to continue without security."), 400)
+        if refused := await first_run.refuse(body):
+            return refused
         await onboarding.begin()
         await auth.set_setting(auth.SETTING_AUTH_MODE, "none")
+        await first_run.finish()
         return jsonify({"status": "ok"})
 
     @app.post("/api/auth/password")
     async def password_set():
         """Eerste wachtwoord (nieuwe installatie), of wachtwoord wijzigen/toevoegen als je bent ingelogd."""
-        from . import onboarding
+        from . import first_run, onboarding
 
         if not auth.auth_enabled():
             return _json_error(tr("Inloggen staat uit via de omgevingsvariabelen.", "Login is turned off through the environment variables."), 400)
@@ -506,6 +613,8 @@ def register_routes(app: Quart) -> None:
         if denied:
             return denied
         body = await request_body.json_object()
+        if refused := await first_run.refuse(body):
+            return refused
         uid = await auth.acting_user_id()
         own_name = await _username_of(uid)
         # Alleen de eigenaar kan zijn naam wijzigen; een gewone gebruiker houdt de naam uit de uitnodiging.
@@ -523,19 +632,23 @@ def register_routes(app: Quart) -> None:
 
         replacing = await auth.password_configured(uid)
         if replacing:
+            limits = user_limits(uid)
             async with attempt_lock():
-                if await locked_seconds():
-                    return await _too_many()
+                if await locked_seconds(limits):
+                    return await too_many(limits)
                 if not await _matches(str(body.get("currentPassword") or ""), await _stored_hash(uid)):
-                    await register_failure()
+                    await register_failure(limits)
                     return _json_error(tr("Het huidige wachtwoord klopt niet.", "The current password is incorrect."), 403)
-                await reset_failures()
+                await reset_failures(limits)
+        elif refused := await confirm_identity(body.get("confirm")):  # een wachtwoord naast een passkey of OIDC
+            return refused
 
         if uid == OWNER_ID:
             await onboarding.begin()
         await store_password(uid, username, password)
         if uid == OWNER_ID:
             await auth.set_setting(auth.SETTING_AUTH_MODE, "password" if await auth.passkey_count() == 0 else "")
+            await first_run.finish()
         if replacing:
             await auth.bump_session_epoch(uid)  # andere apparaten van deze gebruiker moeten opnieuw inloggen
         return await session_response(uid, {"replaced": replacing})
@@ -548,9 +661,10 @@ def register_routes(app: Quart) -> None:
         username = str(body.get("username") or "").strip()
         password = str(body.get("password") or "")
         async with attempt_lock():
-            if await locked_seconds():
-                return await _too_many()
             found = await _user_by_name(username) if username else None
+            limits = await login_limits(found[0] if found else None)
+            if await locked_seconds(limits):
+                return await too_many(limits)
             matches = False
             if len(password) <= MAX_PASSWORD_LENGTH:  # geen scrypt over een absurd lang wachtwoord
                 if found:
@@ -558,11 +672,11 @@ def register_routes(app: Quart) -> None:
                 else:
                     await _burn_time(password)
             if not matches:
-                await register_failure()
+                await register_failure(limits)
                 return _json_error(tr("Gebruikersnaam of wachtwoord klopt niet.", "Username or password is incorrect."), 401)
             mfa = await auth.mfa_enabled(found[0])
             if not mfa:
-                await reset_failures()
+                await reset_failures(limits)
         if mfa:
             return jsonify({"status": "mfa", "mfaRequired": True, "ticket": await _make_ticket(found[0])})
         return await session_response(found[0])
@@ -571,9 +685,10 @@ def register_routes(app: Quart) -> None:
     async def password_mfa():
         body = await request_body.json_object()
         async with attempt_lock():
-            if await locked_seconds():
-                return await _too_many()
             uid = await _read_ticket(body.get("ticket"))
+            limits = await login_limits(uid)
+            if await locked_seconds(limits):
+                return await too_many(limits)
             if not uid or not await auth.mfa_enabled(uid):
                 return _json_error(
                     tr(
@@ -589,9 +704,9 @@ def register_routes(app: Quart) -> None:
             if counter is not None:
                 await _save_last_counter(uid, counter)
             elif not await _use_recovery_code(uid, code):
-                await register_failure()
+                await register_failure(limits)
                 return _json_error(tr("Deze code klopt niet.", "This code is incorrect."), 401)
-            await reset_failures()
+            await reset_failures(limits)
         return await session_response(uid, {"recoveryCodesLeft": await auth.recovery_codes_left(uid)})
 
     @app.post("/api/auth/mfa/start")
@@ -635,9 +750,10 @@ def register_routes(app: Quart) -> None:
             return denied
         body = await request_body.json_object()
         uid = await auth.acting_user_id()
+        limits = user_limits(uid)
         async with attempt_lock():
-            if await locked_seconds():
-                return await _too_many()
+            if await locked_seconds(limits):
+                return await too_many(limits)
             pending = await _read_totp(uid, confirmed=False)
             if not pending or not pending["secret"]:
                 return _json_error(
@@ -649,7 +765,7 @@ def register_routes(app: Quart) -> None:
                 )
             counter = check_totp(pending["secret"], str(body.get("code") or ""))
             if counter is None:
-                await register_failure()
+                await register_failure(limits)
                 return _json_error(
                     tr(
                         "Deze code klopt niet. Controleer de tijd op je telefoon en probeer het opnieuw.",
@@ -657,7 +773,7 @@ def register_routes(app: Quart) -> None:
                     ),
                     400,
                 )
-            await reset_failures()
+            await reset_failures(limits)
             codes = new_recovery_codes()
             await _store_recovery_codes(uid, codes)
             await _execute("UPDATE mfa_totp SET confirmed = 1, last_counter = ? WHERE user_id = ?", (counter, uid))
@@ -667,13 +783,14 @@ def register_routes(app: Quart) -> None:
     async def _check_current_password(uid: str, body: dict[str, Any]) -> ErrorReply | None:
         if not await auth.password_configured(uid):
             return _json_error(tr("Er is geen wachtwoord ingesteld.", "No password is set."), 400)
+        limits = user_limits(uid)
         async with attempt_lock():
-            if await locked_seconds():
-                return await _too_many()
+            if await locked_seconds(limits):
+                return await too_many(limits)
             if not await _matches(str(body.get("password") or ""), await _stored_hash(uid)):
-                await register_failure()
+                await register_failure(limits)
                 return _json_error(tr("Het wachtwoord klopt niet.", "The password is incorrect."), 403)
-            await reset_failures()
+            await reset_failures(limits)
         return None
 
     @app.post("/api/auth/mfa/disable")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import closing
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -11,6 +12,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from helpers import db
 
 from mealieshopper import auth, auth_password, oidc, users
 
@@ -404,3 +406,33 @@ def test_malformed_jwks_returns_a_safe_provider_error(signing_key, keys):
     current = oidc.Config(True, ISSUER, CLIENT_ID, SECRET)
     with pytest.raises(oidc.OidcError, match="invalid_provider"):
         oidc.validated_claims(token, keys, METADATA, current, oidc.digest("nonce"))
+
+
+async def test_a_full_list_of_flows_makes_room_and_an_address_has_its_own_limit(owner, app, provider, monkeypatch):
+    monkeypatch.setattr(oidc, "MAX_FLOWS", 3)
+    linking = await start(owner, link=True)
+    visitor = app.test_client()
+    queries = [await start(visitor) for _ in range(4)]
+    with closing(db()) as conn:
+        left = {row[0] for row in conn.execute("SELECT state_hash FROM oidc_flows")}
+    assert left == {oidc.digest(query["state"]) for query in (linking, *queries[2:])}
+
+    away = {"X-Forwarded-For": "203.0.113.7"}
+    for _ in range(oidc.STARTS_PER_ADDRESS):
+        assert "oidcError" not in (await visitor.get("/api/auth/oidc/start", headers=away)).headers["Location"]
+    refused = await visitor.get("/api/auth/oidc/start", headers=away)
+    assert refused.headers["Location"] == "/?oidcError=too_many_attempts"
+    for client, address in ((visitor, "203.0.113.8"), (owner, "203.0.113.7")):  # een ander adres, en een browser die hier al inlogde
+        other = await client.get("/api/auth/oidc/start", headers={"X-Forwarded-For": address})
+        assert other.headers["Location"].startswith(ISSUER)
+
+
+async def test_linking_after_a_while_needs_a_confirmation(owner, app, provider):
+    owner.set_cookie(
+        "localhost", auth.SESSION_COOKIE_NAME, await auth.create_token("owner", "admin", auth_time=int(auth.utcnow().timestamp()) - 3600)
+    )
+    headers = {"X-OIDC-Action": "link"}
+    refused = await owner.post("/api/auth/oidc/link", headers=headers, json={})
+    assert (refused.status_code, (await refused.get_json())["confirmRequired"]) == (403, True)
+    done = await owner.post("/api/auth/oidc/link", headers=headers, json={"confirm": {"password": PASSWORD}})
+    assert (await done.get_json())["url"].startswith(ISSUER)

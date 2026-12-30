@@ -39,6 +39,7 @@ from . import (
     crisp_orders,
     deals,
     factory_reset,
+    first_run,
     gc_watch,
     hellofresh,
     http_client,
@@ -270,6 +271,10 @@ def create_app() -> Quart:
                 app.logger.info("Pauze van de afbeeldingencache opgeheven voor %s", host)
         except (sqlite3.Error, OSError):
             app.logger.warning("Kon de pauze van de afbeeldingencache niet opheffen", exc_info=True)
+        try:
+            await first_run.announce()  # de installatiecode voor een eerste start vanaf een openbaar adres
+        except (sqlite3.Error, OSError):
+            app.logger.warning("Kon de installatiecode niet klaarzetten", exc_info=True)
         if gc_watch.freeze_wanted():
             # Na het opstartwerk en voor de achtergrondtaken en de eerste aanvraag: zie gc_watch.py. Een volle ronde loopt hierna
             # alleen langs wat sindsdien bij kwam. De `collect` vooraf houdt de loop een keer kort vast, voordat er iets te doen is.

@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from quart import Quart, Response, jsonify, make_response, redirect, render_template, request
 
-from . import audit, auth, mcp, oauth, server_settings
+from . import audit, auth, forwarded, mcp, oauth, server_settings, throttle
 from .i18n import current_lang, tr
 
 CORS_PATHS = ("/mcp", "/oauth/register", "/oauth/token", "/oauth/revoke", "/.well-known/")
@@ -25,6 +25,7 @@ def _json(payload: Any, status: int = 200, **headers: str) -> Response:
 
 
 def register_routes(app: Quart, base_url: Callable[[], Awaitable[str]]) -> None:
+    registrations: throttle.Throttle = throttle.Throttle(oauth.REGISTRATIONS_PER_ADDRESS, oauth.REGISTRATION_PERIOD)
     app.jinja_env.globals["tr"] = tr
     app.jinja_env.globals["lang"] = current_lang
 
@@ -124,6 +125,8 @@ def register_routes(app: Quart, base_url: Callable[[], Awaitable[str]]) -> None:
         metadata = await request.get_json(silent=True)
         if not isinstance(metadata, dict):
             return oauth_error(oauth.OAuthError("invalid_client_metadata", "Stuur een JSON-object"))
+        if not registrations.allow(forwarded.address_group(request.remote_addr)):
+            return oauth_error(oauth.OAuthError("temporarily_unavailable", "Te veel aanmeldingen vanaf dit adres; probeer het later opnieuw", 429))
         try:
             return _json(await oauth.register_client(metadata), 201, Cache_Control="no-store")
         except oauth.OAuthError as exc:
@@ -155,6 +158,7 @@ def register_routes(app: Quart, base_url: Callable[[], Awaitable[str]]) -> None:
         user = await auth.current_user()
         if not user:
             return redirect("/?" + urlencode({"next": request.full_path.rstrip("?")}), 302)
+        await oauth.begin_consent(info["client"]["client_id"])
         signed = (await serializer()).dumps(
             {k: info[k] for k in ("redirect_uri", "state", "code_challenge", "resource")}
             | {"client_id": info["client"]["client_id"], "user_id": user["id"]}
@@ -239,7 +243,7 @@ def register_routes(app: Quart, base_url: Callable[[], Awaitable[str]]) -> None:
         token = header[7:].strip() if header[:7].lower() == "bearer " else ""
         identity = await oauth.verify_access_token(token, await mcp_url()) if token else None
         if not identity:
-            await audit.mcp_rejected(401, "unauthorized", header_present=bool(token))
+            await audit.mcp_rejected(401, "unauthorized", header_present=bool(token), anonymous=True)
             return await unauthorized(bool(token))
         version = request.headers.get("Mcp-Protocol-Version")
         if version and version not in mcp.SUPPORTED_PROTOCOLS:
