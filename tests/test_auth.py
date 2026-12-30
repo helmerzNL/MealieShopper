@@ -13,7 +13,8 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from helpers import db, run  # noqa: E402
+import test_users  # als module: de passkey van een telefoon en de opzet met gebruikers en uitnodigingen
+from helpers import AppClient, ReadResponse, db, run  # noqa: E402
 from quart import Quart
 
 from mealieshopper import auth, readers, tasks
@@ -663,3 +664,147 @@ async def test_forgetting_the_data_closes_the_reader_threads(data_dir: Path) -> 
     async with reader_threads() as again:
         assert await auth.get_setting("WEEK_START") == ""
     assert len(again) == 1
+
+
+class PasskeyRegisteredOnceTest(test_users.UsersTestCase):
+    """Een passkey-id kan maar een keer worden geregistreerd, voor welke gebruiker ook. Een geweigerde registratie verandert niets."""
+
+    STATE_TABLES: tuple[str, ...] = ("users", "passkey_credentials", "password_credentials", "mfa_totp", "invites", "app_settings")
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.phone = test_users.FakeAuthenticator()
+        response = await self.register(self.admin, self.phone)
+        self.assertEqual(response.status_code, 200, response.get_json())
+
+    def same_id(self) -> test_users.FakeAuthenticator:
+        """Een passkey met een id dat al geregistreerd is."""
+        other = test_users.FakeAuthenticator()
+        other.credential_id = self.phone.credential_id
+        return other
+
+    async def register(self, client: AppClient, phone: test_users.FakeAuthenticator, **body: str) -> ReadResponse:
+        """De twee stappen van een registratie, met `invite` of `username` in `body`."""
+        options = await self.post("/api/auth/register/options", body, client)
+        self.assertEqual(options.status_code, 200, options.get_json())
+        credential = phone.create(options.get_json()["options"]["challenge"])
+        return await self.post("/api/auth/register/verify", {**body, "credential": credential}, client)
+
+    async def login(self, phone: test_users.FakeAuthenticator) -> ReadResponse:
+        client = self.client_for(self.app)
+        challenge = (await self.post("/api/auth/login/options", client=client)).get_json()["options"]["challenge"]
+        return await self.post("/api/auth/login/verify", {"credential": phone.get(challenge)}, client)
+
+    def state(self) -> dict[str, list[tuple[Any, ...]]]:
+        with closing(db()) as conn:
+            return {table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1")] for table in self.STATE_TABLES}
+
+    async def reset_invite(self, client: AppClient) -> str:
+        user_id = (await client.get("/api/auth/status")).get_json()["userId"]
+        return (await self.post(f"/api/users/{user_id}/reset")).get_json()["token"]
+
+    async def assert_refused(self, client: AppClient, phone: test_users.FakeAuthenticator, **body: str) -> None:
+        """De registratie geeft een 409 zonder sessie of naam, laat de database zoals ze was, en de geregistreerde passkey werkt nog."""
+        before = self.state()
+        response = await self.register(client, phone, **body)
+        self.assertEqual(response.status_code, 409, response.get_json())
+        self.assertEqual(response.get_json(), {"error": "Deze passkey is al geregistreerd. Gebruik een andere passkey."})
+        self.assertNotIn("Set-Cookie", response.headers)
+        self.assertEqual(self.state(), before)
+        done = await self.login(self.phone)
+        self.assertEqual((done.status_code, done.get_json().get("username")), (200, "admin"))
+
+    async def test_a_user_cannot_register_a_known_id(self) -> None:
+        anna = await self.join("anna")
+        await self.assert_refused(anna, self.same_id())
+        self.assertEqual((await anna.get("/api/auth/credentials")).get_json()["credentials"], [])
+
+    async def test_a_new_invite_with_a_known_id_stays_open(self) -> None:
+        token = (await self.invite("bob"))["token"]
+        anonymous = self.client_for(self.app)
+        await self.assert_refused(anonymous, self.same_id(), invite=token)
+        self.assertFalse((await anonymous.get("/api/auth/status")).get_json()["authenticated"])
+        self.assertEqual((await self.register(anonymous, test_users.FakeAuthenticator(), invite=token)).status_code, 200)
+
+    async def test_a_reset_invite_with_a_known_id_keeps_the_old_credentials(self) -> None:
+        anna = await self.join("anna")
+        own = test_users.FakeAuthenticator()
+        self.assertEqual((await self.register(anna, own)).status_code, 200)
+        token = await self.reset_invite(anna)
+        for phone in (self.same_id(), own):
+            await self.assert_refused(self.client_for(self.app), phone, invite=token)
+        self.assertTrue((await anna.get("/api/auth/status")).get_json()["authenticated"])
+        self.assertEqual((await self.login(own)).get_json().get("username"), "anna")
+
+        fresh = test_users.FakeAuthenticator()
+        self.assertEqual((await self.register(self.client_for(self.app), fresh, invite=token)).status_code, 200)
+        self.assertEqual((await self.login(fresh)).get_json().get("username"), "anna")
+        self.assertEqual((await self.login(own)).status_code, 400)
+        self.assertFalse((await anna.get("/api/auth/status")).get_json()["authenticated"])
+        self.assertEqual((await anna.get("/api/invites/info", headers={"X-Invite-Token": token})).status_code, 404)
+
+    async def test_the_owner_cannot_register_the_same_id_again(self) -> None:
+        await auth.set_setting(auth.SETTING_AUTH_MODE, "password")
+        await self.assert_refused(self.admin, self.phone, username="beheer")
+        await self.assert_refused(self.admin, self.same_id(), username="beheer")
+
+    async def test_a_second_passkey_is_added_next_to_the_first(self) -> None:
+        second = test_users.FakeAuthenticator()
+        self.assertEqual((await self.register(self.admin, second)).status_code, 200)
+        for phone in (self.phone, second):
+            self.assertEqual((await self.login(phone)).get_json().get("username"), "admin")
+
+    async def test_the_message_follows_the_language(self) -> None:
+        self.admin.set_cookie("ms_lang", "en")
+        response = await self.register(self.admin, self.phone)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json(), {"error": "This passkey is already registered. Use a different passkey."})
+
+    async def test_of_two_registrations_at_the_same_time_the_first_counts(self) -> None:
+        """Een ander verzoek registreert het id na de controle en voor het opslaan: ook dan een 409, en verder is er niets veranderd."""
+        anna = await self.join("anna")
+        flows: dict[str, tuple[AppClient, dict[str, str]]] = {
+            "gebruiker": (anna, {}),
+            "nieuwe uitnodiging": (self.client_for(self.app), {"invite": (await self.invite("bob"))["token"]}),
+            "reset": (self.client_for(self.app), {"invite": await self.reset_invite(anna)}),
+            "beheerder": (self.admin, {"username": "beheer"}),
+        }
+        await auth.set_setting(auth.SETTING_AUTH_MODE, "password")
+        for name, (client, body) in flows.items():
+            with self.subTest(name):
+                phone = test_users.FakeAuthenticator()
+                after_first: list[dict[str, list[tuple[Any, ...]]]] = []
+
+                async def first_registers(
+                    credential_id: str,
+                    seen: list[dict[str, list[tuple[Any, ...]]]] = after_first,
+                    known: Any = getattr(auth, "passkey_registered", None),
+                ) -> bool:
+                    found: bool = await known(credential_id)
+                    with closing(db()) as conn, conn:
+                        conn.execute(
+                            "INSERT INTO passkey_credentials (id, user_id, public_key, credential_name, created_at) VALUES (?, ?, ?, 'Eerste', 'x')",
+                            (credential_id, auth.OWNER_ID, b"eerste"),
+                        )
+                    seen.append(self.state())
+                    return found
+
+                with mock.patch.object(auth, "passkey_registered", first_registers, create=True):
+                    response = await self.register(client, phone, **body)
+                self.assertEqual(response.status_code, 409, response.get_json())
+                self.assertNotIn("Set-Cookie", response.headers)
+                self.assertEqual([self.state()], after_first)
+        self.assertEqual((await self.login(self.phone)).get_json().get("username"), "admin")
+
+
+async def test_the_first_passkey_sets_up_the_owner(client: Any) -> None:
+    """De eerste start: een passkey maakt de beheerder aan, begint de installatiehulp en zet de inlogmethode."""
+    phone = test_users.FakeAuthenticator()
+    options = await (await client.post("/api/auth/register/options", json={"username": "spam"})).get_json()
+    credential = phone.create(options["options"]["challenge"])
+    response = await client.post("/api/auth/register/verify", json={"username": "spam", "credential": credential})
+    assert response.status_code == 200
+    status = await (await client.get("/api/auth/status")).get_json()
+    assert (status["username"], status["isOwner"], status["credentialCount"]) == ("spam", True, 1)
+    assert await auth.get_setting(auth.SETTING_AUTH_MODE) == "passkey"
+    assert await auth.get_setting("ONBOARDING_ACTIVE") == "1"

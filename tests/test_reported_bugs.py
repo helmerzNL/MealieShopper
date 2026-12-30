@@ -47,6 +47,7 @@ import test_price_import  # idem
 import test_recipe_nutrition  # idem: de opzet van de receptencache
 import test_recipe_view  # idem: de Node-opbouw van recipe_view.js
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
+import test_users  # idem: de passkey van een telefoon en de opzet met gebruikers
 from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
 from test_prices import PricesCase, offer
@@ -3362,3 +3363,23 @@ class IngredientNoteCommaTest(test_cook_step_links.CookLinksCase):
         self.assertEqual(shown, [plain, double], "het weekmenu, bij de gewone en bij dubbele porties")
         seen = remember.call_args_list[0].args[0]["recipeIngredient"][0]["display"]
         self.assertEqual(seen, "150 g cheddar geraspt", "het dieetfilter rekent met de weergave van Mealie zelf")
+
+
+class PasskeyIdOnceTest(test_users.UsersTestCase):
+    """Melding van 30 december 2026: een passkey-id kan maar een keer worden geregistreerd, zoals WebAuthn voorschrijft."""
+
+    async def test_2026_12_30_a_passkey_id_is_registered_only_once(self) -> None:
+        first, second = test_users.FakeAuthenticator(), test_users.FakeAuthenticator()
+        second.credential_id = first.credential_id
+        anna = await self.join("anna")
+        answers: list[int] = []
+        for client, phone in ((self.admin, first), (anna, second)):
+            options = (await self.post("/api/auth/register/options", client=client)).get_json()["options"]
+            response = await self.post("/api/auth/register/verify", {"credential": phone.create(options["challenge"])}, client)
+            answers.append(response.status_code)
+        self.assertEqual(answers, [200, 409])
+        self.assertEqual((await anna.get("/api/auth/status")).get_json()["credentialCount"], 0)
+        browser = self.client_for(self.app)
+        options = (await self.post("/api/auth/login/options", client=browser)).get_json()["options"]
+        done = await self.post("/api/auth/login/verify", {"credential": first.get(options["challenge"])}, browser)
+        self.assertEqual((done.status_code, done.get_json().get("username")), (200, "admin"), "de geregistreerde passkey werkt nog")

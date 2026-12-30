@@ -18,6 +18,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any, Awaitable, Callable
 
+import aiosqlite
 from quart import Quart, jsonify, request
 
 from . import auth, cart_memory, oauth, profile, push, request_body
@@ -74,22 +75,30 @@ async def get_user(user_id: str) -> dict[str, Any] | None:
     return next((user for user in await list_users() if user["id"] == user_id), None)
 
 
+async def _insert_user(conn: aiosqlite.Connection, user_id: str, username: str) -> None:
+    await conn.execute(
+        "INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)",
+        (user_id, username, auth.utcnow().isoformat()),
+    )
+
+
 async def create_user(user_id: str, username: str) -> None:
     async with auth.connect() as conn:
-        await conn.execute(
-            "INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)",
-            (user_id, username, auth.utcnow().isoformat()),
-        )
+        await _insert_user(conn, user_id, username)
         await conn.commit()
+
+
+async def _delete_credentials(conn: aiosqlite.Connection, user_id: str) -> None:
+    for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes", "oidc_identities", "oidc_flows"):
+        await conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+    await conn.execute("UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?", (user_id,))
 
 
 async def clear_credentials(user_id: str) -> None:
     """Verwijder alle manieren om in te loggen van een gebruiker en log die overal uit."""
     async with auth.connect() as conn:
-        for table in ("passkey_credentials", "password_credentials", "mfa_totp", "mfa_recovery_codes", "oidc_identities", "oidc_flows"):
-            await conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+        await _delete_credentials(conn, user_id)
         await conn.commit()
-    await auth.bump_session_epoch(user_id)
 
 
 async def delete_user(user_id: str) -> bool:
@@ -194,16 +203,25 @@ class UsernameTaken(Exception):
     pass
 
 
-async def register_account(invite: dict[str, Any], username: str) -> str:
-    """Zet het account van een uitnodiging klaar vlak voor de eerste inloggegevens. Geeft het gebruikers-id."""
+async def prepare_account(conn: aiosqlite.Connection, invite: dict[str, Any], username: str) -> str:
+    """Zet het account van een uitnodiging klaar op `conn`, zonder commit: wie aanroept, bewaart in dezelfde transactie de eerste
+    inloggegevens, of draait alles terug. Geeft het gebruikers-id."""
     user_id = invite["userId"]
     if invite["kind"] == "reset":
-        await clear_credentials(user_id)
+        await _delete_credentials(conn, user_id)
     else:
         try:
-            await create_user(user_id, username)
+            await _insert_user(conn, user_id, username)
         except sqlite3.IntegrityError:  # twee uitnodigingen met dezelfde naam tegelijk
             raise UsernameTaken(username) from None
+    return user_id
+
+
+async def register_account(invite: dict[str, Any], username: str) -> str:
+    """Zet het account van een uitnodiging klaar vlak voor de eerste inloggegevens. Geeft het gebruikers-id."""
+    async with auth.connect() as conn:
+        user_id = await prepare_account(conn, invite, username)
+        await conn.commit()
     return user_id
 
 

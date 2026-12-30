@@ -2,6 +2,20 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.1
+
+*English summary: A security improvement for passkeys. A passkey can now be registered only once, as WebAuthn prescribes. If a passkey is already registered, MealieShopper says so, and an invitation stays valid so you can choose a different one. Existing passkeys keep working. We advise everyone who signs in with passkeys to update.*
+
+### Beveiliging in 4.35.1
+
+- **Een passkey kan maar één keer worden geregistreerd**, zoals WebAuthn voorschrijft. Is een passkey al geregistreerd, dan meldt MealieShopper dat, en een uitnodiging blijft geldig zodat je een andere kunt kiezen. Het account van een uitnodiging en de passkey worden nu samen opgeslagen, dus allebei of geen van beide.
+- Bestaande passkeys blijven werken. We raden iedereen die met passkeys inlogt aan om bij te werken.
+
+### Tests in 4.35.1
+
+- `tests/test_auth.py`: een passkey-id wordt maar een keer geregistreerd, in het profiel en via een uitnodiging, ook bij twee registraties tegelijk. Verder de eerste passkey op een nieuwe installatie en een tweede passkey naast de eerste.
+- `tests/test_reported_bugs.py`: een passkey-id wordt maar een keer geregistreerd.
+
 ## v4.35.0
 
 *English summary: The check list now searches the store in Dutch when an ingredient in Mealie has an English name. The stores are Dutch, so "bell pepper" and "bay leaf" found nothing at Jumbo and "whipping cream" gave clotted cream. MealieShopper already had a fixed list with English and Dutch ingredient names for the recipe suggestions; the check list now uses it too, for every store. Only a name that is translated completely is searched in Dutch, and if the store finds nothing, the English name is searched after all. The name in Mealie, on the shopping list and in the check list does not change, earlier choices stay, and what you type in a search field is searched literally. Dutch names are searched as before, and so are names that are normal in Dutch too, such as "bacon", "lime" and "noodles".*
