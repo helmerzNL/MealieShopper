@@ -360,7 +360,7 @@ function renderStoreRecipeDetail(store, recipe, host) {
   const actions = [
     `<button class="button" type="button" ${recipePlanAttrs(store, recipe)} data-plan-target="${prefix}-import-result">${escapeHtml(t("plan.schedule"))}</button>`,
     fromMealie ? "" : `<button class="button button--secondary" type="button" id="${prefix}-import">${escapeHtml(t("recipe.import"))}</button>`,
-    recipe.url ? `<a class="button button--secondary" href="${escapeHtml(recipe.url)}" target="_blank" rel="noreferrer noopener">${mdiIcon(MDI_OPEN_IN_NEW)}<span>${escapeHtml(source)}</span></a>` : "",
+    safeUrl(recipe.url) ? `<a class="button button--secondary" href="${escapeHtml(safeUrl(recipe.url))}" target="_blank" rel="noreferrer noopener">${mdiIcon(MDI_OPEN_IN_NEW)}<span>${escapeHtml(source)}</span></a>` : "",
   ].join("");
   // De ingrediënten en de bereiding in de kookweergave (renderCookView in recipe_view.js): afvinken, de stap waar je bent,
   // de kookmodus en "Scherm aan laten".

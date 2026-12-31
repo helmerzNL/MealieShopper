@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import ah, auth, http_client, ingredients, jumbo, jumbo_recipes, nutrition
+from . import ah, auth, error_message, http_client, ingredients, jumbo, jumbo_recipes, nutrition, urls
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -74,6 +74,16 @@ def normalize_url(value: Any) -> str:
     if path.endswith("/api"):
         path = path[: -len("/api")]
     return f"{parsed.scheme}://{parsed.netloc}{path}"
+
+
+def plain_public_url(url: str) -> bool:
+    """Een http-adres buiten het eigen netwerk: het token gaat dan leesbaar over het internet. Alleen voor de melding bij de
+    koppeling. Op je eigen netwerk (een IP-adres, `mealie`, `.local`) is http gewoon goed."""
+    try:
+        parsed = urlparse(url)
+        return parsed.scheme == "http" and bool(parsed.hostname) and not urls.private_host(str(parsed.hostname))
+    except ValueError:
+        return False
 
 
 _db_warned = False
@@ -198,6 +208,7 @@ async def status(verify: bool = False) -> dict[str, Any]:
         "configured": bool(url and token),
         "url": url,
         "source": source,
+        "plainPublicUrl": plain_public_url(url),
     }
     if verify and result["configured"]:
         result["verified"] = True
@@ -249,7 +260,8 @@ async def import_via_url(url: str) -> str:
 async def import_via_html(url: str) -> str:
     # Een eigen sessie, niet de gedeelde client: zet de site bij een doorverwijzing een cookie (toestemming, een
     # cookiecontrole), dan gaat die mee naar de volgende stap. Na deze ene pagina sluit de sessie met haar cookies.
-    async with http_client.session("mealie-page", headers=BROWSER_HEADERS, timeout=60, follow_redirects=True) as page:
+    # `public_only`: het adres en elke doorverwijzing wijzen naar het internet, niet naar het eigen netwerk (urls.py).
+    async with http_client.session("mealie-page", headers=BROWSER_HEADERS, timeout=60, follow_redirects=True, public_only=True) as page:
         page_response = await page.get(url)
     if page_response.status_code >= 400:
         raise RuntimeError(f"Kon de pagina niet ophalen ({page_response.status_code})")
@@ -334,7 +346,7 @@ async def import_from_url(url: str) -> str:
         try:
             return await import_via_jsonld(url, await ah.get_recipe_jsonld(recipe_id))
         except Exception as exc:  # noqa: BLE001 - val terug op de pagina-import
-            errors.append(f"AH-API: {exc}")
+            errors.append(f"AH-API: {error_message.shown(exc)}")
 
     # Jumbo-recepten ook via de API: jumbo.com weert servers, en zo komen ingrediënten en bereiding zeker mee.
     jumbo_id = jumbo_recipes.recipe_id_from_url(url)
@@ -343,16 +355,16 @@ async def import_from_url(url: str) -> str:
             recipe = await jumbo_recipes.get_recipe(jumbo_id)
             return await import_via_jsonld(jumbo_recipes.source_url(recipe), jumbo_recipes.jsonld(recipe))
         except Exception as exc:  # noqa: BLE001 - val terug op de pagina-import
-            errors.append(f"Jumbo-API: {exc}")
+            errors.append(f"Jumbo-API: {error_message.shown(exc)}")
 
     try:
         return await import_via_url(url)
     except Exception as exc:  # noqa: BLE001
-        errors.append(f"Mealie: {exc}")
+        errors.append(f"Mealie: {error_message.shown(exc)}")
     try:
         return await import_via_html(url)
     except Exception as exc:  # noqa: BLE001
-        errors.append(f"pagina: {exc}")
+        errors.append(f"pagina: {error_message.shown(exc)}")
     raise RuntimeError("; ".join(errors))
 
 

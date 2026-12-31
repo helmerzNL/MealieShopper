@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from helpers import SAFE_URL_JS
+
 ROOT: Path = Path(__file__).resolve().parents[1]
 
 
@@ -13,7 +15,9 @@ ROOT: Path = Path(__file__).resolve().parents[1]
 class ObservedPricesJavascriptTest(unittest.TestCase):
     def render(self, product: dict) -> dict:
         source: str = (ROOT / "static/offers_history.js").read_text().split('$("#offers-history-search").addEventListener')[0]
-        prelude: str = """
+        prelude: str = (
+            SAFE_URL_JS
+            + """
 const escapeHtml = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const t = (key, values = {}) => key + ' ' + JSON.stringify(values);
 const tn = (key, count) => key + ' ' + count;
@@ -25,6 +29,7 @@ const offerPerUnitText = () => '';
 const purchasePath = () => '';
 const facetSelection = () => ({shown: [], hidden: []});
 """
+        )
         script: str = (
             prelude
             + source

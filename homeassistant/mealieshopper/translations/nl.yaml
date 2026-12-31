@@ -11,6 +11,9 @@ configuration:
   auth_secret:
     name: Geheim
     description: Een lange, vaste, willekeurige waarde (bijvoorbeeld uit openssl rand -hex 32) die je koppelingen versleutelt en sessies ondertekent. Optioneel; zonder maakt de app zelf secret.key in de data-map, die Home Assistant meeneemt in back-ups. Verander het niet achteraf.
+  require_https:
+    name: Alleen HTTPS
+    description: Aan = een verzoek over http wordt geweigerd. Zet dit pas aan als je MealieShopper via een reverse proxy met HTTPS opent; http://<adres>:5959 en de knop Webinterface openen werken dan niet meer. Standaard uit.
   anthropic_api_key:
     name: Claude API-sleutel
     description: Optioneel. Laat Claude de matches tussen ingrediënten en aanbiedingen beoordelen.
@@ -44,6 +47,15 @@ configuration:
   audit_retention_days:
     name: Bewaartijd auditlog (dagen)
     description: Na hoeveel dagen regels worden gewist. Standaard 30; 0 wist nooit uit zichzelf.
+  trusted_proxies:
+    name: Vertrouwde reverse proxy
+    description: Adres of netwerk van je reverse proxy, met komma's ertussen. Leeg vertrouwt elk privé-adres; alleen nodig bij een proxy op een openbaar adres of om het strenger te zetten.
+  frame_ancestors:
+    name: Pagina's die de app mogen inbedden
+    description: Adressen die MealieShopper in een frame mogen tonen, met spaties ertussen, bijvoorbeeld self http://homeassistant.local:8123. Leeg staat elke pagina toe.
+  allow_local_imports:
+    name: Recepten importeren van het eigen netwerk
+    description: Aan = een receptlink mag ook naar een site op je eigen netwerk wijzen. De gekoppelde Mealie heeft dit niet nodig. Standaard uit.
   rp_id:
     name: Hostnaam voor passkeys
     description: Alleen voor passkeys, met een eigen domeinnaam en HTTPS. Alleen de hostnaam, zonder schema of poort.

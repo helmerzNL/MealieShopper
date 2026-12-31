@@ -37,12 +37,12 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiosqlite
 import httpx
-from quart import Quart, Response, has_request_context, jsonify, request
+from quart import Quart, Response, current_app, has_request_context, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 # `tasks` importeert http_client, en dat importeert deze module: wie als eerste geladen wordt, ziet de ander nog half. Daarom
 # gebruikt deze module `tasks` alleen binnen functies, nooit bij het laden.
-from . import auth, tasks, telemetry
+from . import auth, forwarded, tasks, telemetry, throttle
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,11 @@ DEFAULT_RETENTION_DAYS = 30
 MAX_ROWS = 20_000
 PRUNE_EVERY = 200  # opruimen na zoveel nieuwe regels
 MAX_PARSE_BYTES = 1_000_000  # grotere antwoorden knippen we in zonder ze te ontleden
+# Hoeveel regels aanvragen zonder inlog of geldig token (/mcp en /oauth) per periode mogen schrijven. De rest telt alleen mee:
+# anders drukt een buitenstaander met veel verzoeken de andere regels uit het log (`MAX_ROWS`).
+ANONYMOUS_ROWS_PER_ADDRESS = 10
+ANONYMOUS_ROWS = 100
+ANONYMOUS_PERIOD = 60 * 60
 PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 MAX_EXPORT = 5000  # zoveel regels (de nieuwste) in één export
@@ -960,13 +965,46 @@ def _mcp_rejected_fields(status: int, reason: str, header_present: bool) -> dict
     }
 
 
-async def mcp_rejected(status: int, reason: str, *, header_present: bool = False) -> None:
-    """Een verzoek aan /mcp dat niet werd toegelaten (geen of ongeldig token, te groot, ...)."""
+async def _admit_anonymous() -> bool:
+    """Of een aanvraag zonder inlog nog een eigen regel krijgt. Bij de eerste die er geen krijgt komt er een regel die dat zegt,
+    en na de periode een regel met het aantal."""
+    budget: throttle.RowBudget = current_app.extensions["mealieshopper_anonymous_rows"]
+    admitted, first_skipped, before = budget.admit(forwarded.address_group(request.remote_addr))
+    if before is not None:
+        await _record_skipped(
+            f"{before.rows} verzoeken zonder inlog kregen geen eigen regel / {before.rows} requests without a login got no entry of their own",
+            {"skipped": before.rows, "seconds": before.seconds},
+        )
+    if first_skipped:
+        await _record_skipped(
+            "Veel verzoeken zonder inlog: de volgende worden alleen geteld / Many requests without a login: the next ones are only counted",
+            {"ip": request.remote_addr or ""},
+        )
+    return admitted
+
+
+async def _record_skipped(text: str, detail: dict[str, Any]) -> None:
+    await record(kind="mcp", service="mcp", action="requests without a login", ok=False, actor="mcp", error=text, detail=detail)
+
+
+async def mcp_rejected(status: int, reason: str, *, header_present: bool = False, anonymous: bool = False) -> None:
+    """Een verzoek aan /mcp dat niet werd toegelaten (geen of ongeldig token, te groot, ...). `anonymous`: zonder geldig token."""
+    if anonymous and (not enabled() or not await _admit_anonymous()):
+        return
     await record(**_mcp_rejected_fields(status, reason, header_present))
+
+
+def _oauth_proven(status: int) -> bool:
+    """Of een OAuth-verzoek slaagde met iets dat alleen een ingelogde gebruiker of zijn app heeft: een sessie, code of token."""
+    if status >= 400:
+        return False
+    return request.path == "/oauth/token" or (request.path == "/oauth/authorize" and (request.method == "POST" or status == 200))
 
 
 async def _log_oauth(response):
     if request.method == "OPTIONS" or not request.path.startswith("/oauth/") or not enabled():
+        return response
+    if not _oauth_proven(response.status_code) and not await _admit_anonymous():
         return response
     data: dict[str, Any] = {}
     try:
@@ -1066,10 +1104,10 @@ async def list_entries(
 def _filters(service: str, kind: str, only_errors: bool, query: str, before: int | None) -> tuple[list[str], list[Any]]:
     where: list[str] = []
     params: list[Any] = []
-    if service in SERVICES or service == "audit":
+    if service in SERVICES or service in ("audit", "auth"):
         where.append("service = ?")
         params.append(service)
-    if kind in ("outbound", "mcp", "oauth", "audit"):
+    if kind in ("outbound", "mcp", "oauth", "audit", "auth"):
         where.append("kind = ?")
         params.append(kind)
     if only_errors:
@@ -1137,6 +1175,7 @@ async def clear(actor: str = "") -> int:
 
 def register_routes(app: Quart) -> None:
     """Alleen de beheerder: `/api/audit` staat in auth.ADMIN_PREFIXES, ook voor lezen."""
+    app.extensions["mealieshopper_anonymous_rows"] = throttle.RowBudget(ANONYMOUS_ROWS_PER_ADDRESS, ANONYMOUS_ROWS, ANONYMOUS_PERIOD)
     app.after_request(_log_oauth)
 
     @app.get("/api/audit")

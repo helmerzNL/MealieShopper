@@ -348,7 +348,7 @@ function recipeBulkJobLabel(job) {
 
 function recipeBulkItem(item) {
   const title = escapeHtml(item.title || item.id);
-  const name = item.mealieUrl ? `<a href="${escapeHtml(item.mealieUrl)}" target="_blank" rel="noopener">${title}</a>` : `<span>${title}</span>`;
+  const name = safeUrl(item.mealieUrl) ? `<a href="${escapeHtml(safeUrl(item.mealieUrl))}" target="_blank" rel="noopener">${title}</a>` : `<span>${title}</span>`;
   const why = RECIPE_BULK_ITEM_ERRORS[item.error] ? ` · ${t(RECIPE_BULK_ITEM_ERRORS[item.error])}` : "";
   const status = t(RECIPE_BULK_STATUS[item.status] || RECIPE_BULK_STATUS.pending) + why;
   return `<li class="${RECIPE_BULK_REPORT_CLASS[item.status] || ""}">${name}<small>${escapeHtml(status)}</small></li>`;

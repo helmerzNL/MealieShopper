@@ -204,7 +204,7 @@ class ScriptTest(AppTestCase):
 
     def test_opt_out_needs_an_explicit_confirmation(self):
         self.assertIn("ob-open-confirm", OB_JS)
-        self.assertIn('postJson("/api/auth/open", { confirm: true })', OB_JS)
+        self.assertIn('postJson("/api/auth/open", { confirm: true, ', OB_JS)
 
     def test_user_values_are_escaped(self):
         self.assertIn("escapeHtml(setup.otpauthUri)", OB_JS)

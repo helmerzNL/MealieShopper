@@ -21,7 +21,7 @@ from typing import Any
 
 import aiosqlite
 
-from . import ah, auth
+from . import ah, auth, error_message
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ah_lists (
@@ -360,7 +360,7 @@ async def merged_lists() -> dict[str, Any]:
         live = await ah.get_favorite_lists()
     except Exception as exc:  # noqa: BLE001 - AH is onofficieel; toon de fout, val terug op lokaal
         live = []
-        ah_error = str(exc) or "AH lijstjes ophalen mislukt"
+        ah_error = error_message.shown(exc) or "AH lijstjes ophalen mislukt"
 
     result: list[dict[str, Any]] = []
     seen: set[str] = set()

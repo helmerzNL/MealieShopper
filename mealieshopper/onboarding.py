@@ -15,7 +15,7 @@ from typing import Any
 
 from quart import Quart, jsonify
 
-from . import ah, auth, crisp, jumbo, mealie, picnic, urls
+from . import ah, auth, crisp, first_run, jumbo, mealie, picnic, urls
 from .i18n import tr
 
 SETTING_ACTIVE = "ONBOARDING_ACTIVE"
@@ -144,6 +144,7 @@ def register_routes(app: Quart) -> None:
                 "authMode": auth_mode,
                 "authenticated": bool(await auth.current_user()) or not required,
                 "minPasswordLength": 10,
+                "setupCodeRequired": await first_run.code_required(),
             }
         )
 

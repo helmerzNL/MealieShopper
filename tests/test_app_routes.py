@@ -11,7 +11,7 @@ import pytest
 import respx
 from quart import Quart
 
-from mealieshopper import ah, http_client
+from mealieshopper import ah, ah_pending, http_client
 
 if TYPE_CHECKING:  # niet bij de import: pytest zou TestClientProtocol voor een testklasse aanzien
     from quart.typing import TestClientProtocol
@@ -28,7 +28,13 @@ COOKIES: tuple[str, ...] = (
 
 @pytest.fixture(autouse=True)
 def open_proxy(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Zonder inlog en met een vast publiek adres, zodat de herschreven adressen vastliggen."""
+    """Zonder inlog en met een vast publiek adres, zodat de herschreven adressen vastliggen. Het koppelen loopt al: hoe dat begint,
+    staat in test_hardening_web.py."""
+
+    async def linking() -> bool:
+        return True
+
+    monkeypatch.setattr(ah_pending, "active", linking)
     monkeypatch.setenv("PASSKEY_AUTH_ENABLED", "false")
     monkeypatch.setenv("MEALIESHOPPER_PUBLIC_BASE_URL", PUBLIC)
 
@@ -71,11 +77,11 @@ async def test_the_proxy_forwards_status_body_and_headers(client: TestClientProt
     assert reply.headers["X-Spam"] == "eggs"
     assert reply.headers["X-Dup"] == "a, b", "dubbele headers komen samen, zoals bij requests"
     for blocked in (
-        "Content-Security-Policy",
         "Strict-Transport-Security",
         "X-Frame-Options",
     ):
         assert blocked not in reply.headers, blocked
+    assert reply.headers["Content-Security-Policy"] == "frame-ancestors 'self'", "van de app, niet die van AH"
     assert respx_mock.calls.call_count == 1, "de proxy volgt een doorverwijzing niet zelf, de browser doet dat"
     sent: httpx.Request = route.calls.last.request
     assert str(sent.url) == f"{STEP}?client_id=appie"

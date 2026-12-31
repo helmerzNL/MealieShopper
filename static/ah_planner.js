@@ -65,8 +65,8 @@ function renderAhPlannerRecipe(item) {
 function renderAhPlannerOther(item, { goes, menuNote }) {
   const label = { own_recipe: "ah.planner.own_recipe", product: "ah.planner.product", note: "ah.planner.note" }[item.kind] || "ah.planner.unknown";
   const text = item.kind === "note" ? item.text : item.title;
-  const name = item.kind === "product" && item.url
-    ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text || t("recipe.unknown"))}</a>`
+  const name = item.kind === "product" && safeUrl(item.url)
+    ? `<a href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noreferrer noopener">${escapeHtml(text || t("recipe.unknown"))}</a>`
     : escapeHtml(text || t("ah.planner.unknown_item"));
   const fate =
     item.kind === "product" ? t(goes(item) ? "ah.planner.goes_own" : "ah.planner.goes_menu")

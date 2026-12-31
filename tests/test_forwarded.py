@@ -1,12 +1,14 @@
 """De forwarded-middleware (mealieshopper/forwarded.py): het adres van de client en de publieke host achter de reverse proxy."""
 
 import asyncio
+import os
 import unittest
 from typing import Any
+from unittest import mock
 
 from quart import Quart, request
 
-from mealieshopper.forwarded import ForwardedHeaders
+from mealieshopper.forwarded import ForwardedHeaders, address_group, is_local_address
 
 
 def make_app() -> Quart:
@@ -106,7 +108,7 @@ class ForwardedHeadersTest(unittest.TestCase):
             "type": "http",
             "scheme": "http",
             "server": ("a", 80),
-            "client": ("1.1.1.1", 5),
+            "client": ("10.0.0.1", 5),
             "headers": [(b"host", b"a"), (b"x-forwarded-proto", b"https")],
         }
         seen: list[dict[str, Any]] = []
@@ -117,6 +119,65 @@ class ForwardedHeadersTest(unittest.TestCase):
         asyncio.run(ForwardedHeaders(inner)(scope, None, None))
         self.assertEqual(seen[0]["scheme"], "https")
         self.assertEqual((scope["scheme"], scope["server"], scope["headers"][0]), ("http", ("a", 80), (b"host", b"a")))
+
+
+class TrustedProxyTest(unittest.TestCase):
+    """Alleen het adres dat zelf verbinding maakt bepaalt of `X-Forwarded-*` telt."""
+
+    HEADERS = [(b"host", b"shop:5959"), (b"x-forwarded-for", b"192.168.1.5"), (b"X-Forwarded-Proto", b"https"), (b"x-forwarded-prefix", b"/x")]
+
+    def through(self, peer: str | None, setting: str = "") -> dict[str, Any]:
+        scope: dict[str, Any] = {"type": "http", "scheme": "http", "client": (peer, 5) if peer else None, "headers": list(self.HEADERS)}
+        seen: list[dict[str, Any]] = []
+
+        async def inner(sc: dict[str, Any], receive: Any, send: Any) -> None:
+            seen.append(sc)
+
+        with mock.patch.dict(os.environ, {"MEALIESHOPPER_TRUSTED_PROXIES": setting}):
+            asyncio.run(ForwardedHeaders(inner)(scope, None, None))
+        return seen[0]
+
+    def trusted(self, peer: str | None, setting: str = "") -> bool:
+        seen = self.through(peer, setting)
+        names = {name.lower() for name, _ in seen["headers"]}
+        if seen["scheme"] == "https":
+            self.assertEqual(seen["client"][0], "192.168.1.5")
+            return True
+        self.assertEqual((seen["client"], names), ((peer, 5), {b"host"}), "van een ander adres blijft er geen forwarded-header over")
+        return False
+
+    def test_by_default_every_private_address_may_be_the_proxy(self) -> None:
+        for peer in ("127.0.0.1", "10.1.2.3", "172.18.0.1", "192.168.1.2", "169.254.3.4", "100.100.1.2", "::1", "fd00::5", "fe80::1", None):
+            self.assertTrue(self.trusted(peer), peer)
+        self.assertTrue(self.trusted("::ffff:172.17.0.1"))
+        for peer in ("203.0.113.9", "172.32.0.1", "8.8.8.8", "2001:db8::1", "::ffff:203.0.113.9"):
+            with self.assertLogs("mealieshopper.forwarded", "WARNING"):
+                self.assertFalse(self.trusted(peer), peer)
+
+    def test_the_setting_replaces_the_default(self) -> None:
+        setting = "192.168.1.2, 203.0.113.0/24, 2001:db8::/32"
+        for peer, expected in (("192.168.1.2", True), ("192.168.1.3", False), ("127.0.0.1", False), ("203.0.113.9", True), ("2001:db8::7", True)):
+            self.assertEqual(self.trusted(peer, setting), expected, peer)
+
+    def test_a_bad_entry_is_reported_and_never_widens_the_list(self) -> None:
+        with self.assertLogs("mealieshopper.forwarded", "WARNING"):
+            self.assertTrue(self.trusted("192.168.1.2", "192.168.1.2, 10.0.0.300"))
+        for setting in ("10.0.0.300", "none"):
+            self.assertFalse(self.trusted("192.168.1.2", setting), setting)
+
+    def test_address_helpers(self) -> None:
+        self.assertEqual(address_group("203.0.113.9:4711"), "203.0.113.9")
+        self.assertEqual(address_group("2001:db8:1:2:3::4"), address_group("2001:db8:1:2:ffff::1"))
+        self.assertNotEqual(address_group("2001:db8:1:2::1"), address_group("2001:db8:1:3::1"))
+        for text, local in (
+            ("192.168.1.2", True),
+            ("[::1]:80", True),
+            (None, True),
+            ("203.0.113.9", False),
+            ("100.64.0.1", False),
+            ("unknown", False),
+        ):
+            self.assertEqual(is_local_address(text), local, text)
 
 
 if __name__ == "__main__":

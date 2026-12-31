@@ -22,6 +22,7 @@ from . import (
     ah_recipes,
     auth,
     crisp,
+    error_message,
     jumbo,
     jumbo_lists,
     jumbo_orders,
@@ -726,9 +727,9 @@ async def tool_get_price_history(args: dict[str, Any]) -> Any:
 
 async def tool_import_recipe(args: dict[str, Any]) -> Any:
     # Een assistent kan door een tekst op een webpagina op het verkeerde been worden gezet; adressen op
-    # je eigen netwerk laten we daarom niet door Mealie ophalen (urls.public_http_url).
+    # je eigen netwerk laten we daarom niet door Mealie ophalen (urls.check_public_url).
     try:
-        url = urls.public_http_url(_text(args.get("url"), 2000))
+        url = await urls.check_public_url(_text(args.get("url"), 2000))
     except urls.UnsafeUrl as exc:
         raise ToolError(str(exc)) from exc
     slug = await mealie.import_from_url(url)
@@ -1300,9 +1301,9 @@ async def call_tool(name: str, arguments: Any) -> dict[str, Any]:
     except ToolError as exc:
         return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
     except (TypeError, ValueError) as exc:
-        return {"content": [{"type": "text", "text": f"Ongeldige invoer: {exc}"}], "isError": True}
+        return {"content": [{"type": "text", "text": f"Ongeldige invoer: {error_message.shown(exc)}".rstrip(": ")}], "isError": True}
     except Exception as exc:  # noqa: BLE001 - Mealie en AH zijn externe diensten; de AI mag de fout lezen
-        return {"content": [{"type": "text", "text": _text(exc, 500) or "Er ging iets mis"}], "isError": True}
+        return {"content": [{"type": "text", "text": _text(error_message.shown(exc), 500) or "Er ging iets mis"}], "isError": True}
 
 
 # --- JSON-RPC ------------------------------------------------------------------------------------

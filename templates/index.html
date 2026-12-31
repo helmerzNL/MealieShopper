@@ -133,6 +133,7 @@
         <p class="auth-card__tagline" data-i18n="brand.tagline">Van recept naar geregeld.</p>
         <h2 id="auth-title" data-i18n="gate.title.login">Inloggen</h2>
         <p id="auth-description" class="muted"></p>
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div id="auth-message" role="alert"></div>
         <form class="auth-form" id="login-form" hidden>
           <label class="field">
@@ -173,6 +174,7 @@
         <img class="brand-mark brand-mark--large" src="{{ url_for('static', filename='brand/mark.svg') }}" alt="" width="64" height="64">
         <h2 id="invite-title" tabindex="-1"></h2>
         <p id="invite-description" class="muted"></p>
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div id="invite-message" role="alert"></div>
         <form class="auth-form" id="invite-form" autocomplete="off" hidden>
           <label class="field">
@@ -236,6 +238,21 @@
           <button class="button" type="button" id="confirm-dialog-yes" data-i18n="common.confirm">Bevestigen</button>
         </div>
       </div>
+    </dialog>
+
+    <dialog id="identity-dialog" class="product-dialog" aria-labelledby="identity-dialog-title">
+      <form class="product-dialog__inner auth-form" id="identity-form" autocomplete="on">
+        <h3 id="identity-dialog-title" data-i18n="identity.title">Bevestig dat jij het bent</h3>
+        <p class="muted" data-i18n="identity.text">Je bent al een tijdje ingelogd. Voor een nieuwe manier om in te loggen vragen we een bevestiging.</p>
+        <label class="field" id="identity-password-field"><span data-i18n="identity.password">Je wachtwoord</span><input class="input" id="identity-password" type="password" autocomplete="current-password"></label>
+        <label class="field" id="identity-code-field"><span data-i18n="identity.code">Code uit je authenticator-app, of een herstelcode</span><input class="input" id="identity-code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+        <div class="message" id="identity-message"></div>
+        <div class="product-dialog__actions">
+          <button class="button button--secondary" type="button" id="identity-cancel" data-i18n="common.cancel">Annuleren</button>
+          <button class="button button--secondary" type="button" id="identity-passkey" data-i18n="identity.passkey">Bevestig met een passkey</button>
+          <button class="button" type="submit" id="identity-submit" data-i18n="common.confirm">Bevestigen</button>
+        </div>
+      </form>
     </dialog>
     <div class="toasts" id="toasts"></div>
     <!-- De kooktimers (cook_timers.js): zweven rechtsonder, en verhuizen mee naar het bovenste open venster. -->
@@ -1654,6 +1671,7 @@
         </div>
 
         <div id="profile-security" class="subpanel">
+        <p class="message info" data-http-notice hidden data-i18n="http.notice">Via http gaat je wachtwoord onversleuteld over het netwerk. Gebruik buiten je eigen netwerk https (zie de handleiding).</p>
         <div class="box" id="oidc-profile-box">
           <h2 data-i18n="oidc.title">Inloggen via OIDC</h2>
           <p class="muted" data-i18n="oidc.profile_help">Koppel je eigen account bij de inlogprovider. Je wachtwoord of passkey blijft beschikbaar als noodtoegang.</p>
@@ -1781,6 +1799,7 @@
           <h2 class="fold__title"><button type="button" class="fold__toggle" id="mealie-login-toggle" aria-expanded="true" aria-controls="mealie-login-body"><span data-i18n="link.mealie">Mealie</span><svg class="fold__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button></h2>
           <div class="fold__body" id="mealie-login-body">
             <p class="muted" id="mealie-source" hidden></p>
+            <p class="message info" id="mealie-http-notice" hidden data-i18n="mealie.http_notice">Dit Mealie-adres begint met http:// en ligt buiten je eigen netwerk: het API-token gaat er onversleuteld heen. Gebruik het https-adres van je Mealie als dat er is.</p>
             <p class="muted" data-i18n="mealie.intro">MealieShopper leest en plant je weekmenu in Mealie, haalt je recepten op en zet geïmporteerde recepten daar neer. Vul het adres van je Mealie in en plak een API-token.</p>
   <ol class="steps">
               <li data-i18n-html="mealie.step1">Open Mealie en ga naar je profiel, onderdeel <strong>API-tokens</strong>.</li>
@@ -2174,6 +2193,7 @@
         <div class="box">
           <h2 data-i18n="users.invite_title">Iemand uitnodigen</h2>
           <p class="muted" data-i18n="users.invite_intro">Je maakt een link die één keer werkt en na 7 dagen verloopt. Wie de link opent, kiest zelf een wachtwoord of passkey, dus jij kent het nooit.</p>
+          <p class="muted" data-i18n="users.invite_shared">Iedereen die je uitnodigt, gebruikt jouw koppelingen: dezelfde Mealie en dezelfde winkels, met het mandje, de bestellingen en de kassabonnen. Nodig alleen mensen uit met wie je dat deelt.</p>
           <form class="form-row" id="invite-create-form" autocomplete="off">
             <input class="input" id="invite-name" placeholder="Naam (optioneel)" aria-label="Naam (optioneel)" autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-attr="placeholder:users.invite_name;aria-label:users.invite_name">
             <button class="button" type="submit" data-i18n="users.invite_create">Uitnodiging maken</button>
@@ -2208,6 +2228,7 @@
               <option value="marleyspoon" data-i18n="audit.service.marleyspoon">Marley Spoon</option>
               <option value="mcp" data-i18n="audit.service.mcp">AI-assistenten (MCP)</option>
               <option value="audit" data-i18n="audit.service.audit">Auditlog</option>
+              <option value="auth" data-i18n="audit.service.auth">Inloggen</option>
             </select>
             <select id="audit-status" class="store-select" aria-label="Uitkomst" data-i18n-attr="aria-label:audit.filter.status">
               <option value="" data-i18n="audit.status.all">Alles</option>

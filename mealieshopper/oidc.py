@@ -24,7 +24,7 @@ from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 from quart import Quart, Response, g, jsonify, redirect, request
 
-from . import auth, compute, http_client, request_body, server_settings
+from . import auth, auth_password, compute, forwarded, http_client, request_body, server_settings, throttle
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ SETTING_SECRET = "OIDC_CLIENT_SECRET"
 CALLBACK_PATH = "/api/auth/oidc/callback"
 FLOW_SECONDS = 300
 MAX_FLOWS = 200
+STARTS_PER_ADDRESS = 30  # begonnen inlogpogingen per adres binnen `FLOW_SECONDS`
 MAX_DOCUMENT_BYTES = 256 * 1024
 ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
 OFF = {"0", "false", "no", "off"}
@@ -252,7 +253,11 @@ async def begin(mode: str) -> tuple[str, str, str]:
         await conn.execute("DELETE FROM oidc_flows WHERE expires_at < ?", (auth.utcnow().isoformat(),))
         count = await auth.fetchone(conn, "SELECT COUNT(*) AS n FROM oidc_flows")
         if count and count["n"] >= MAX_FLOWS:
-            raise OidcError("too_many_attempts")
+            # Vol: de oudste poging maakt plaats, een koppeling van een ingelogde gebruiker als laatste.
+            await conn.execute(
+                "DELETE FROM oidc_flows WHERE state_hash IN (SELECT state_hash FROM oidc_flows ORDER BY mode = 'link', expires_at LIMIT ?)",
+                (count["n"] - MAX_FLOWS + 1,),
+            )
         await conn.execute(
             """INSERT INTO oidc_flows
                (state_hash, nonce_hash, binding_hash, verifier, config_hash, mode, user_id, session_id, epoch, redirect_uri, expires_at)
@@ -427,6 +432,8 @@ def same_origin() -> bool:
 
 
 def register_routes(app: Quart) -> None:
+    starts: throttle.Throttle = throttle.Throttle(STARTS_PER_ADDRESS, FLOW_SECONDS)
+
     @app.get("/api/server-settings/oidc")
     async def oidc_settings_get():
         if not await owner_session():
@@ -473,7 +480,10 @@ def register_routes(app: Quart) -> None:
             current = checked_config(values)
             base = None
             if "publicBaseUrl" in body:
-                base = server_settings.normalize_base_url(body["publicBaseUrl"])
+                try:
+                    base = server_settings.normalize_base_url(body["publicBaseUrl"])
+                except ValueError as exc:  # een eigen, vertaalde uitleg
+                    return jsonify({"error": str(exc)}), 400
                 https_url(base)
             if current.enabled:
                 if not auth.auth_enabled() or not (await auth.passkey_count(auth.OWNER_ID) or await auth.password_configured(auth.OWNER_ID)):
@@ -496,12 +506,16 @@ def register_routes(app: Quart) -> None:
         except (OidcError, httpx.HTTPError) as exc:
             code = safe_failure(exc)
             return jsonify({"error": error_message(code)}), 400
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 400
+        except ValueError:
+            log.warning("De OIDC-instellingen zijn niet opgeslagen", exc_info=True)
+            return jsonify({"error": error_message("invalid_config")}), 400
 
     @app.get("/api/auth/oidc/start")
     async def oidc_start():
         try:
+            # Een browser waarop al eens iemand inlogde telt niet mee: achter een proxy kan iedereen hetzelfde adres hebben.
+            if not await auth.known_device() and not starts.allow(forwarded.address_group(request.remote_addr)):
+                raise OidcError("too_many_attempts")
             url, state, binding = await begin("login")
             return bind_browser(redirect(url), state, binding)
         except (OidcError, httpx.HTTPError, OAuthError) as exc:
@@ -512,6 +526,8 @@ def register_routes(app: Quart) -> None:
     async def oidc_link():
         if request.headers.get("X-OIDC-Action") != "link" or not same_origin():
             return jsonify({"error": error_message("login_required")}), 403
+        if refused := await auth_password.confirm_identity((await request_body.json_object()).get("confirm")):
+            return refused
         try:
             url, state, binding = await begin("link")
             return bind_browser(jsonify({"url": url}), state, binding)
@@ -540,6 +556,9 @@ def register_routes(app: Quart) -> None:
             token, mode = await finish()
             response = redirect("/profile/security?oidcLinked=1" if mode == "link" else "/")
             auth.set_session_cookie(response, token)
+            payload = await auth.verify_token(token)
+            if payload:
+                await auth.remember_device(response, payload["sub"])
         except (OidcError, httpx.HTTPError, OAuthError, JoseError) as exc:
             path = "/profile/security" if getattr(g, "oidc_mode", "") == "link" else "/"
             response = redirect(path + "?oidcError=" + safe_failure(exc))

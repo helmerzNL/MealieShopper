@@ -127,6 +127,12 @@ class ImageTest(unittest.TestCase):
 
 
 class EntrypointTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # Zonder root (de tests kunnen als root draaien): het wisselen van gebruiker staat in test_hardening_deploy.py.
+        user = mock.patch.object(entrypoint.os, "geteuid", return_value=1000)
+        user.start()
+        self.addCleanup(user.stop)
+
     def test_options_become_environment_variables(self):
         env = entrypoint.env_from_options(
             {

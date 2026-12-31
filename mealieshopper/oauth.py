@@ -32,6 +32,9 @@ ACCESS_TTL = timedelta(hours=1)
 REFRESH_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=5)
 MAX_CLIENTS = 100
+REGISTRATIONS_PER_ADDRESS = 20  # aanmeldingen per adres binnen `REGISTRATION_PERIOD` seconden (mcp_http.py)
+REGISTRATION_PERIOD = 15 * 60
+CONSENT_TTL = timedelta(minutes=15)  # zo lang houdt een geopend toestemmingsscherm de registratie van de app vast
 MAX_REDIRECT_URIS = 10
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 FORBIDDEN_SCHEMES = {"javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss"}
@@ -41,7 +44,8 @@ CREATE TABLE IF NOT EXISTS oauth_clients (
   client_id TEXT PRIMARY KEY,
   client_name TEXT NOT NULL,
   redirect_uris TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  consent_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS oauth_codes (
@@ -80,6 +84,26 @@ CREATE INDEX IF NOT EXISTS oauth_tokens_client ON oauth_tokens (client_id);
 """
 
 
+async def _has_consent_at(conn: aiosqlite.Connection) -> bool:
+    return any(row["name"] == "consent_at" for row in await conn.execute_fetchall("PRAGMA table_info(oauth_clients)"))
+
+
+async def _setup(conn: aiosqlite.Connection) -> None:
+    """Het schema, en de kolom `consent_at` in een oudere database. De tweede controle staat achter een schrijfslot,
+    zoals in `auth._migrate`."""
+    await conn.executescript(SCHEMA)
+    if await _has_consent_at(conn):
+        return
+    await conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not await _has_consent_at(conn):
+            await conn.execute("ALTER TABLE oauth_clients ADD COLUMN consent_at TEXT NOT NULL DEFAULT ''")
+        await conn.commit()
+    except BaseException:
+        await conn.rollback()
+        raise
+
+
 class OAuthError(Exception):
     """Een fout met een code uit RFC 6749 en een uitleg voor de ontwikkelaar van de client."""
 
@@ -96,7 +120,7 @@ async def _connect() -> AsyncIterator[aiosqlite.Connection]:
     await auth.ensure_db()
     async with auth.connect() as conn:
         await conn.execute("PRAGMA foreign_keys = ON")
-        await auth.ensure_schema(conn, "oauth", SCHEMA)
+        await auth.ensure_schema(conn, "oauth", _setup)
         yield conn
 
 
@@ -168,9 +192,8 @@ async def register_client(metadata: dict[str, Any]) -> dict[str, Any]:
         await _purge_stale(conn)
         count = (await auth.fetchone(conn, "SELECT COUNT(*) FROM oauth_clients"))[0]
         if count >= MAX_CLIENTS:
-            # Niemand mag de registratie blokkeren door het te vol te zetten: maak eerst plek door
-            # apps weg te gooien die zich net registreerden maar nooit toestemming kregen.
-            await _purge_stale(conn, max_age=timedelta(minutes=15))
+            # Niemand mag de registratie blokkeren door het te vol te zetten: de oudste apps zonder toestemming maken plaats.
+            await _evict_unapproved(conn, count - MAX_CLIENTS + 1)
             count = (await auth.fetchone(conn, "SELECT COUNT(*) FROM oauth_clients"))[0]
         if count >= MAX_CLIENTS:
             raise OAuthError("temporarily_unavailable", "Te veel geregistreerde apps; probeer het later opnieuw", 503)
@@ -190,9 +213,33 @@ async def register_client(metadata: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _purge_stale(conn: aiosqlite.Connection, max_age: timedelta = timedelta(days=1)) -> None:
-    """Verwijder apps die zich registreerden maar nooit toestemming kregen (standaard na een dag)."""
-    cutoff = _iso(_now() - max_age)
+async def _evict_unapproved(conn: aiosqlite.Connection, wanted: int) -> None:
+    """Verwijder de `wanted` oudste apps die nooit toestemming kregen. Een app met een lopende toestemming (een ingelogde
+    gebruiker opende het scherm, of er is een code die nog ingewisseld kan worden) blijft staan."""
+    await conn.execute(
+        """
+        DELETE FROM oauth_clients WHERE client_id IN (
+          SELECT client_id FROM oauth_clients
+          WHERE consent_at < ?
+            AND client_id NOT IN (SELECT client_id FROM oauth_tokens)
+            AND client_id NOT IN (SELECT client_id FROM oauth_codes WHERE expires_at >= ?)
+          ORDER BY created_at, rowid LIMIT ?
+        )
+        """,
+        (_iso(_now() - CONSENT_TTL), _iso(_now()), wanted),
+    )
+
+
+async def begin_consent(client_id: str) -> None:
+    """Een ingelogde gebruiker heeft het toestemmingsscherm van deze app open."""
+    async with _connect() as conn:
+        await conn.execute("UPDATE oauth_clients SET consent_at = ? WHERE client_id = ?", (_iso(_now()), client_id))
+        await conn.commit()
+
+
+async def _purge_stale(conn: aiosqlite.Connection) -> None:
+    """Verwijder apps die zich registreerden maar na een dag nog geen toestemming hebben."""
+    cutoff = _iso(_now() - timedelta(days=1))
     await conn.execute(
         """
         DELETE FROM oauth_clients

@@ -50,6 +50,7 @@ CLIENT_CPUS: str = "4,5"
 APP_ENV: tuple[str, ...] = (
     "MEALIESHOPPER_OFFERS_SCHEDULE=false",
     "MEALIESHOPPER_UPDATE_CHECK=false",
+    "PUID=0",  # als root: de kopie in /seed is alleen voor root leesbaar, en zo meten alle varianten hetzelfde
 )
 PATHS: tuple[str, ...] = (
     "/healthz",
@@ -367,6 +368,8 @@ def seed(data: Path) -> None:
         "run",
         "--rm",
         "-i",
+        "-e",
+        "PUID=0",  # het image start anders als gewone gebruiker, en die mag niet in /seed schrijven
         "-v",
         f"{SEED_VOLUME}:/seed",
         CANDIDATES[0].tag,
