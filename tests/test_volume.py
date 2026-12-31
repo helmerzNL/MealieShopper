@@ -400,6 +400,8 @@ SMALL_HEADERS: dict[str, str] = {  # zonder de ETag, die per run verschilt (het 
     "content-length": "3893",
     "cache-control": "private, no-cache",
     "vary": "Accept-Encoding",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
 }
 SMALL_PATH: str = "/api/offers?store=ah&week=2026-11-09"
 
@@ -436,7 +438,8 @@ async def test_an_error_in_the_json_reaches_the_request_and_is_not_kept(client: 
     with mock.patch.object(app_module, "json_bytes", side_effect=TypeError("stuk")):
         failed: Response = await client.get(SMALL_PATH)
     assert failed.status_code == 424
-    assert (await failed.get_json())["error"] == "stuk"
+    # een programmeerfout staat in het log, de gebruiker krijgt de algemene tekst (error_message.shown)
+    assert (await failed.get_json())["error"] == "Aanbiedingen laden mislukt"
     with mock.patch.object(app_module, "json_bytes", wraps=app_module.json_bytes) as spy:
         again: Response = await client.get(SMALL_PATH)
     assert again.status_code == 200
