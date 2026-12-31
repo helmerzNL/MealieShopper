@@ -1,7 +1,7 @@
 # AFGELEID VAN ../mealieshopper door `python scripts/ha_addon.py`: pas dit bestand niet met de hand aan. De versie hoort gelijk te zijn aan ../../VERSION
 # (een test controleert dat); de Supervisor haalt het image `<image>:<versie>` op, en die tag bouwt docker.yml bij een push naar main.
 name: MealieShopper (beta)
-version: "4.35.1-beta"
+version: "4.35.2-beta"
 slug: mealieshopper_beta
 description: Development version of MealieShopper (beta), with its own data folder
 url: https://github.com/helmerznl/mealieshopper
@@ -25,6 +25,7 @@ schema:
   mealie_api_token: password?
   public_base_url: url?
   auth_secret: password?
+  require_https: bool?
   anthropic_api_key: password?
   openai_api_key: password?
   anthropic_base_url: url?
@@ -36,6 +37,9 @@ schema:
   update_check: bool?
   audit_log: bool?
   audit_retention_days: int(0,3650)?
+  trusted_proxies: str?
+  frame_ancestors: str?
+  allow_local_imports: bool?
   rp_id: str?
   rp_origins: str?
   rp_name: str?

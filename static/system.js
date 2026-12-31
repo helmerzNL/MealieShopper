@@ -64,19 +64,7 @@ function renderFactoryReset() {
 async function factoryResetPasskey() {
   const unavailable = webauthnUnavailableReason();
   if (unavailable) throw new Error(unavailable);
-  const payload = await jsonFetch("/api/system/factory-reset/options", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  });
-  const options = payload.options;
-  options.challenge = base64urlToBuffer(options.challenge);
-  options.allowCredentials = (options.allowCredentials || []).map((credential) => ({
-    ...credential,
-    id: base64urlToBuffer(credential.id),
-  }));
-  const credential = await navigator.credentials.get({ publicKey: options });
-  return publicKeyCredentialToJSON(credential);
+  return answerWithPasskey("/api/system/factory-reset/options");
 }
 
 // Wacht tot de app weg is geweest en terugkomt, en laad dan de pagina opnieuw (dan start de onboarding).

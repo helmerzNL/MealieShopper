@@ -411,7 +411,7 @@ function offerHistoryImages(product) {
       const date = day === null ? "" : offerHistoryDayText(day, true);
       const size = Number(image.width) > 0 && Number(image.height) > 0 ? ` width="${Number(image.width)}" height="${Number(image.height)}"` : "";
       return `<li><figure>
-        <a href="${escapeHtml(image.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(image.url)}" alt="${escapeHtml(t("offers.history.images.alt", { title: image.title, date }))}" loading="lazy"${size}></a>
+        <a href="${escapeHtml(safeUrl(image.url))}" target="_blank" rel="noopener"><img src="${escapeHtml(safeUrl(image.url))}" alt="${escapeHtml(t("offers.history.images.alt", { title: image.title, date }))}" loading="lazy"${size}></a>
         <figcaption>${escapeHtml(image.title)}${date ? `<small>${escapeHtml(t("offers.history.images.saved", { date }))}</small>` : ""}</figcaption>
       </figure></li>`;
     })
@@ -432,8 +432,8 @@ function offerHistoryHead(product, { compact = false, offer = null, links = true
     : product.upcoming ? offerHistoryUpcomingText(product.upcoming, true)
     : t((product.observed || []).length && !(product.episodes || []).length ? "offers.history.no_confirmed_offer" : "offers.history.not_now");
   // `links` false (de popup bij een aanbieding, waar de muis doorheen gaat): zonder de link naar de winkel.
-  const link = links && product.url
-    ? `<a href="${escapeHtml(product.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.open", { store: storeDisplayName(product.store) }))}</a>`
+  const link = links && safeUrl(product.url)
+    ? `<a href="${escapeHtml(safeUrl(product.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.open", { store: storeDisplayName(product.store) }))}</a>`
     : "";
   // Vergelijk verpakkingen zoekt bij de winkel: niet bij een winkel met alleen aanbiedingen (Lidl, Aldi) en niet in de popup.
   const compare = !compact && product.regularPerUnit && !offersOnlyStore(product.store)
@@ -561,8 +561,8 @@ function offerHistoryDetail(product) {
     .join("");
   const observedRows = (product.observed || []).slice().reverse().map((point) => {
     const day = offerHistoryDay(point.date);
-    const source = /^https?:\/\//i.test(point.sourceUrl || "")
-      ? `<a href="${escapeHtml(point.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.observed_source"))}</a>`
+    const source = safeUrl(point.sourceUrl)
+      ? `<a href="${escapeHtml(safeUrl(point.sourceUrl))}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("offers.history.observed_source"))}</a>`
       : "";
     return `<tr><td>${escapeHtml(day === null ? "" : offerHistoryDayText(day, true))}</td><td>${escapeHtml(offerHistoryPrice(point.price))}</td><td>${escapeHtml(point.unitSize || "")}</td><td>${source}</td></tr>`;
   }).join("");
@@ -841,7 +841,7 @@ function packCompareItem(candidate, rank) {
     candidate.onOffer ? t("offers.compare.on_offer") : "",
   ].filter(Boolean);
   const name = escapeHtml([candidate.title, candidate.unitSize].filter(Boolean).join(" · "));
-  const title = candidate.url ? `<a href="${escapeHtml(candidate.url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name;
+  const title = safeUrl(candidate.url) ? `<a href="${escapeHtml(safeUrl(candidate.url))}" target="_blank" rel="noopener noreferrer">${name}</a>` : name;
   return `<li class="compare-item${candidate.self ? " is-self" : ""}${candidate.same ? " is-same" : ""}">
     <span class="compare-item__unit ${packCompareRankClass(rank)}">${escapeHtml(offerPerUnitText(candidate.unitPrice))}</span>
     <span class="compare-item__body"><span>${title}</span>

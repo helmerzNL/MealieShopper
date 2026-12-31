@@ -492,8 +492,8 @@ function reviewRowHtml(row, index) {
   }
   const candidate = row.candidates[row.pick];
   const stepLabel = (key) => escapeHtml(t(key, { title: candidate.title }));
-  const link = candidate.url
-    ? `<a class="review-link" href="${escapeHtml(candidate.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t("cart.view_title"))}">${escapeHtml(t("cart.view"))} ${ICON_EXTERNAL}</a>`
+  const link = safeUrl(candidate.url)
+    ? `<a class="review-link" href="${escapeHtml(safeUrl(candidate.url))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t("cart.view_title"))}">${escapeHtml(t("cart.view"))} ${ICON_EXTERNAL}</a>`
     : '<span class="review-link"></span>';
   return `
     <div class="review-row${candidate.doubt ? " is-doubt" : ""}${row.open ? " is-open" : ""}" data-row="${index}">

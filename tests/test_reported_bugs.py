@@ -32,6 +32,7 @@ import test_ah_orders  # als module: de opzet van het AH-mandje
 import test_ah_price_index  # idem: de opzet van de ronde langs de prijsindex
 import test_boot_js  # echte functies uit app.js in Node
 import test_cook_step_links  # als module: een recept in Mealie en zijn opzet
+import test_hardening_deploy  # idem: het startpunt van de container en de opzet met inloggen
 import test_history_chart_js  # als module, voor de Node-opbouw van offers_history.js
 import test_history_stores_js  # als module: anders draait pytest die tests hier nog een keer
 import test_jumbo  # idem: de opzet van de Jumbo-login
@@ -48,7 +49,7 @@ import test_recipe_nutrition  # idem: de opzet van de receptencache
 import test_recipe_view  # idem: de Node-opbouw van recipe_view.js
 import test_shared_links  # idem: de gedeelde lijst en zijn opzet
 import test_users  # idem: de passkey van een telefoon en de opzet met gebruikers
-from helpers import AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
+from helpers import SAFE_URL_JS, AppClient, AppTestCase, ReadResponse, db, returned, run, sent_json, served  # helpers zet ook het pad naar de app
 from test_auth_password import PASSWORD, AuthPasswordTestCase
 from test_prices import PricesCase, offer
 
@@ -78,6 +79,7 @@ from mealieshopper import (
     product_links,
 )
 from mealieshopper.app import create_app
+from mealieshopper.forwarded import ForwardedHeaders
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 TODAY: str = date.today().isoformat()
@@ -1005,7 +1007,7 @@ console.log(JSON.stringify({{ popup: offerPopupHtml(...args, {{ preview: true }}
         for marker in ("data-popup-pack", "offer-popup__foot", 'data-links="true"', 'data-buttons="true"'):
             self.assertIn(marker, html["dialog"], marker)
         source = (ROOT / "static" / "offers_history.js").read_text(encoding="utf-8")
-        self.assertIn("const link = links && product.url", source)
+        self.assertIn("const link = links && safeUrl(product.url)", source)
         self.assertIn("const buttons = withButtons && range.options.length", source)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
@@ -2612,7 +2614,7 @@ class WatchedSizeWithoutPackagingTest(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         script = (root / "static" / "watched.js").read_text(encoding="utf-8")
         element = "{ addEventListener() {}, innerHTML: '', value: '', clientWidth: 600 }"
-        prelude = f"""
+        prelude = f"""{SAFE_URL_JS}
 const el = () => ({element});
 const $ = () => el();
 const document = {{ querySelector: () => el() }};
@@ -3383,3 +3385,230 @@ class PasskeyIdOnceTest(test_users.UsersTestCase):
         options = (await self.post("/api/auth/login/options", client=browser)).get_json()["options"]
         done = await self.post("/api/auth/login/verify", {"credential": first.get(options["challenge"])}, browser)
         self.assertEqual((done.status_code, done.get_json().get("username")), (200, "admin"), "de geregistreerde passkey werkt nog")
+
+
+class SignInTest20261230(test_users.UsersTestCase):
+    """2026-12-30: grenzen bij het inloggen gelden voor wie ze raakt, en passkeys en sessies volgen elkaar."""
+
+    AWAY: ClassVar[dict[str, str]] = {"X-Forwarded-For": "203.0.113.200"}
+
+    async def add_passkey(self, phone: test_users.FakeAuthenticator, client: AppClient | None = None) -> ReadResponse:
+        options = (await self.post("/api/auth/register/options", client=client)).get_json()["options"]
+        return await self.post("/api/auth/register/verify", {"credential": phone.create(options["challenge"])}, client)
+
+    async def signed_in(self, client: AppClient) -> bool:
+        return bool((await client.get("/api/auth/status")).get_json()["authenticated"])
+
+    async def test_2026_12_30_attempts_of_others_do_not_lock_a_known_browser(self) -> None:
+        """Mislukte pogingen van anderen sloten het wachtwoord voor het hele huishouden."""
+        for n in range(30):
+            await self.client_for(self.app).post(
+                "/api/auth/password/login", json={"username": "admin", "password": "fout"}, headers={"X-Forwarded-For": f"203.0.113.{n + 1}"}
+            )
+        login = {"username": "admin", "password": test_users.PASSWORD}
+        self.assertEqual((await self.client_for(self.app).post("/api/auth/password/login", json=login, headers=self.AWAY)).status_code, 429)
+        self.assertEqual((await self.admin.post("/api/auth/password/login", json=login, headers=self.AWAY)).status_code, 200)
+        change = {"username": "admin", "password": "een-nieuw-wachtwoord-9", "currentPassword": test_users.PASSWORD}
+        self.assertEqual((await self.admin.post("/api/auth/password", json=change, headers=self.AWAY)).status_code, 200)
+
+    async def test_2026_12_30_only_a_trusted_proxy_sets_the_address(self) -> None:
+        """De app nam het adres uit X-Forwarded-For over van iedereen die verbinding maakte."""
+        seen: list[tuple[str, str]] = []
+
+        async def inner(scope: Any, receive: Any, send: Any) -> None:
+            seen.append((scope["client"][0], scope["scheme"]))
+
+        for peer in ("172.18.0.2", "203.0.113.9"):
+            scope = {
+                "type": "http",
+                "scheme": "http",
+                "client": (peer, 1),
+                "headers": [(b"x-forwarded-for", b"198.51.100.7"), (b"x-forwarded-proto", b"https")],
+            }
+            await ForwardedHeaders(inner)(scope, None, None)  # type: ignore[arg-type]
+        self.assertEqual(seen, [("198.51.100.7", "https"), ("203.0.113.9", "http")])
+
+    async def test_2026_12_30_a_passkey_login_keeps_its_own_challenge(self) -> None:
+        """Elke aanvraag om met een passkey in te loggen verving de uitdaging van de vorige."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        first, second = self.client_for(self.app), self.client_for(self.app)
+        challenges = [
+            (await self.post("/api/auth/login/options", client=client)).get_json()["options"]["challenge"] for client in (first, second, second)
+        ]
+        proof = {"credential": phone.get(challenges[0])}
+        self.assertEqual((await self.post("/api/auth/login/verify", proof, first)).status_code, 200)
+        self.assertEqual((await self.post("/api/auth/login/verify", proof, second)).status_code, 400, "een uitdaging werkt een keer")
+        self.assertEqual((await self.post("/api/auth/login/verify", {"credential": phone.get(challenges[1])}, second)).status_code, 200)
+
+    async def test_2026_12_30_a_passkey_counter_that_goes_back_is_logged(self) -> None:
+        """Een teller die terugloopt viel niet op. Inloggen blijft werken, ook met een passkey die altijd 0 meldt."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        for stored, logged in ((0, 0), (9, 1)):
+            with closing(db()) as conn, conn:
+                conn.execute("UPDATE passkey_credentials SET sign_count = ?", (stored,))
+            challenge = (await self.post("/api/auth/login/options")).get_json()["options"]["challenge"]
+            self.assertEqual((await self.post("/api/auth/login/verify", {"credential": phone.get(challenge)})).status_code, 200)
+            entries = (await self.admin.get("/api/audit?service=auth")).get_json()["entries"]
+            self.assertEqual(len(entries), logged)
+
+    async def test_2026_12_30_deleting_a_passkey_signs_out_the_other_devices(self) -> None:
+        """Wie met de verwijderde passkey was ingelogd, bleef ingelogd."""
+        phone = test_users.FakeAuthenticator()
+        await self.add_passkey(phone)
+        other, anna = self.client_for(self.app), await self.join("anna")
+        challenge = (await self.post("/api/auth/login/options", client=other)).get_json()["options"]["challenge"]
+        await self.post("/api/auth/login/verify", {"credential": phone.get(challenge)}, other)
+        self.assertTrue(await self.signed_in(other))
+        self.assertEqual((await self.admin.delete(f"/api/auth/credentials/{test_users.b64(phone.credential_id)}")).status_code, 200)
+        self.assertEqual([await self.signed_in(client) for client in (self.admin, other, anna)], [True, False, True])
+
+    async def test_2026_12_30_an_older_session_confirms_before_it_adds_a_passkey(self) -> None:
+        """Een passkey toevoegen vroeg niets, hoe oud de sessie ook was. Vlak na het inloggen blijft dat zo."""
+        self.assertEqual((await self.post("/api/auth/register/options")).status_code, 200)
+        token = await auth.create_token("owner", "admin", auth_time=int(auth.utcnow().timestamp()) - 3600)
+        self.admin.set_cookie(auth.SESSION_COOKIE_NAME, token)
+        self.assertEqual((await self.post("/api/auth/register/options")).status_code, 403)
+        confirmed = await self.post("/api/auth/register/options", {"confirm": {"password": test_users.PASSWORD}})
+        self.assertEqual(confirmed.status_code, 200)
+
+    async def test_2026_12_30_logging_out_ends_a_bearer_session(self) -> None:
+        """Uitloggen met het token in de Authorization-header liet het token geldig."""
+        headers = {"Authorization": f"Bearer {await auth.create_token('owner', 'admin')}"}
+        client = self.client_for(self.app)
+        self.assertTrue((await client.get("/api/auth/status", headers=headers)).get_json()["authenticated"])
+        await client.post("/api/auth/logout", json={}, headers=headers)
+        self.assertFalse((await client.get("/api/auth/status", headers=headers)).get_json()["authenticated"])
+
+    async def test_2026_12_30_a_refused_passkey_gives_a_clear_message(self) -> None:
+        """De melding was de Engelse tekst van de bibliotheek; die staat nu in het log."""
+        phone = test_users.FakeAuthenticator(origin="https://elders.example")
+        with self.assertLogs("mealieshopper.auth", "WARNING") as seen:
+            response = await self.add_passkey(phone)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("De passkey is niet geaccepteerd", response.get_json()["error"])
+        self.assertNotIn("elders.example", response.text)
+        self.assertIn("elders.example", seen.output[0])
+
+    async def test_2026_12_30_registering_apps_makes_room_and_is_logged_in_moderation(self) -> None:
+        """Een volle lijst nieuwe AI-apps hield een echte app tegen, en elk geweigerd verzoek kreeg een regel in het auditlog."""
+        body = {"client_name": "App", "redirect_uris": ["https://app.example/cb"]}
+        for n in range(105):
+            headers = {"X-Forwarded-For": f"203.0.113.{n % 10 + 1}"}
+            self.assertEqual((await self.client_for(self.app).post("/oauth/register", json=body, headers=headers)).status_code, 201)
+        busy = [(await self.client_for(self.app).post("/oauth/register", json=body, headers=self.AWAY)).status_code for _ in range(25)]
+        self.assertEqual((busy.count(201), busy.count(429)), (20, 5), "per adres is er wel een grens")
+        for _ in range(100):
+            await self.client_for(self.app).post("/mcp", json={}, headers=self.AWAY)
+        self.assertLessEqual((await self.admin.get("/api/audit?service=mcp")).get_json()["total"], 105)
+
+
+class FirstRunTest20261230(AuthPasswordTestCase):
+    async def test_2026_12_30_a_public_address_needs_the_setup_code(self) -> None:
+        """Een nieuwe installatie instellen vraagt vanaf een openbaar adres de installatiecode."""
+        body = {"username": "admin", "password": PASSWORD}
+        away = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "203.0.113.9"})
+        self.assertEqual(away.status_code, 403)
+        home = await self.new_client().post("/api/auth/password", json=body, headers={"X-Forwarded-For": "192.168.1.9"})
+        self.assertEqual(home.status_code, 200)
+
+
+class HardeningWebTest(AppTestCase):
+    """Verzoeken van 30 december 2026: de app is voorzichtiger met adressen, koppelingen, foutteksten en links van buiten. De hele
+    regels staan in test_hardening_web.py."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        patcher = mock.patch.dict(os.environ, {"MEALIESHOPPER_DATA_DIR": folder.name, "PASSKEY_AUTH_ENABLED": "false"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = self.client_for(create_app())
+
+    async def test_2026_12_30_an_import_looks_at_the_address_behind_the_name(self) -> None:
+        from mealieshopper import mealie, urls
+
+        with (
+            mock.patch.object(urls, "_lookup", new_callable=mock.AsyncMock, return_value=["192.168.1.20"], create=True),
+            mock.patch.object(mealie, "import_from_url", new_callable=mock.AsyncMock, return_value="soep") as imported,
+            mock.patch.object(mealie, "recipe_page_url", new_callable=mock.AsyncMock, return_value=""),
+        ):
+            reply = await self.client.post("/api/mealie/import", json={"url": "https://recepten.example.org/soep"})
+        self.assertEqual(reply.status_code, 400)
+        imported.assert_not_called()
+
+    async def test_2026_12_30_ah_is_linked_only_after_starting_in_the_app(self) -> None:
+        from mealieshopper import ah
+
+        with mock.patch.object(ah, "exchange_and_store_oauth_code", new_callable=mock.AsyncMock) as exchange:
+            for path in ("/api/ah/auth/callback?code=x", "/api/ah/auth/proxy/callback?code=x"):
+                self.assertIn("ah_error", (await self.client.get(path)).headers["Location"])
+            exchange.assert_not_called()
+            await self.client.get("/api/ah/auth/start", headers={"Sec-Fetch-Site": "same-origin"})
+            self.assertIn("ah_connected", (await self.client.get("/api/ah/auth/callback?code=x")).headers["Location"])
+        exchange.assert_awaited_once()
+
+    async def test_2026_12_30_the_ah_login_pages_are_closed_when_nobody_is_linking(self) -> None:
+        with served(httpx.Response(200, text="ok")) as page:
+            reply = await self.client.get("/api/ah/auth/proxy/login")
+        self.assertEqual((reply.status_code, page.called), (403, False))
+
+    async def test_2026_12_30_a_storage_error_names_no_path(self) -> None:
+        failure = PermissionError(13, "Permission denied", "/data/auth.sqlite3")
+        with mock.patch.object(auth, "current_user", side_effect=failure):
+            reply = await self.client.get("/api/auth/status")
+        self.assertEqual((reply.status_code, list(reply.get_json())), (503, ["error"]))
+        self.assertNotIn("auth.sqlite3", reply.text)
+
+    async def test_2026_12_30_every_answer_carries_the_browser_headers(self) -> None:
+        reply = await self.client.get("/")
+        self.assertEqual((reply.headers.get("X-Content-Type-Options"), reply.headers.get("Referrer-Policy")), ("nosniff", "same-origin"))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
+    async def test_2026_12_30_a_recipe_link_is_a_web_address(self) -> None:
+        script = (Path(__file__).resolve().parents[1] / "static" / "ah_planner.js").read_text(encoding="utf-8")
+        found = re.search(r"^function renderAhPlannerOther\(.*?^}$", script, re.S | re.M)
+        assert found
+        page = (
+            f"{SAFE_URL_JS}const t = String; const escapeHtml = String;\n{found.group(0)}\n"
+            "const show = (url) => renderAhPlannerOther({ kind: 'product', title: 'Soep', url }, { goes: () => true, menuNote: null });\n"
+            "console.log(JSON.stringify([show('javascript:void(0)'), show('https://www.ah.nl/x')]));"
+        )
+        done = subprocess.run(["node", "-e", page], capture_output=True, text=True, timeout=30, check=True)
+        other, web = json.loads(done.stdout)
+        self.assertNotIn("<a ", other)
+        self.assertIn('href="https://www.ah.nl/x"', web)
+
+    async def test_2026_12_30_the_invitation_says_the_household_shares_the_links(self) -> None:
+        self.assertIn('data-i18n="users.invite_shared"', (await self.client.get("/")).text)
+
+
+class DeploymentTest(test_hardening_deploy.AuthPasswordTestCase):
+    """Meldingen van 30 december 2026 over de uitrol: alleen https, `secret.key` en de gebruiker van de container."""
+
+    async def test_2026_12_30_http_can_be_switched_off(self) -> None:
+        self.assertEqual((await self.client.get("/api/auth/status")).status_code, 200, "http in het eigen netwerk blijft werken")
+        with mock.patch.dict(os.environ, {"MEALIESHOPPER_REQUIRE_HTTPS": "true"}):
+            self.assertEqual((await self.setup_password()).status_code, 403)
+            self.assertEqual((await self.client.get("/healthz")).status_code, 200)
+            reply = await self.client.get("/api/auth/status", headers=test_hardening_deploy.TLS)
+            self.assertEqual((reply.status_code, reply.headers["Strict-Transport-Security"]), (200, "max-age=2592000"))
+
+    async def test_2026_12_30_the_rights_of_an_existing_secret_key_are_tightened(self) -> None:
+        with mock.patch.dict(os.environ, {"MEALIESHOPPER_AUTH_SECRET": ""}):
+            path = auth.data_dir() / "secret.key"
+            path.write_text("ab" * 32, encoding="ascii")
+            path.chmod(0o644)
+            auth._master_secrets.clear()
+            self.addCleanup(auth._master_secrets.clear)
+            self.assertEqual(await auth.master_secret(), "ab" * 32)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_2026_12_30_the_container_gives_up_root(self) -> None:
+        entrypoint = test_hardening_deploy.entrypoint
+        with mock.patch.object(entrypoint, "leave_root") as leave, mock.patch.object(entrypoint.os, "execvp") as start:
+            start.side_effect = lambda *_: self.assertTrue(leave.called, "voor het starten van de server")
+            entrypoint.main(["docker-entrypoint.py", "hypercorn", "run:app"])
+        start.assert_called_once()

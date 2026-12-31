@@ -31,15 +31,17 @@ import logging
 import ssl
 import sys
 import weakref
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager
 from os import environ
 from pathlib import Path
+from typing import Any
 
+import httpcore
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 
-from . import audit
+from . import audit, urls
 
 # httpcore vraagt bij elk slot en elke verbinding `import sniffio` (`httpcore._synchronization.current_async_library`), en valt
 # zonder sniffio terug op asyncio. Die import faalt dan elke keer opnieuw, en een mislukte import zoekt heel sys.path af, met
@@ -126,14 +128,80 @@ def _verify() -> ssl.SSLContext | bool:
     return ssl.create_default_context(cafile=bundle)
 
 
+CONNECT_SECONDS: float = 10.0  # per adres, als een naam er meer heeft
+MAX_REDIRECTS: int = 20  # de standaard van httpx
+PUBLIC_REDIRECTS: int = 10
+
+
+class _PublicBackend(httpcore.AsyncNetworkBackend):
+    """Legt verbindingen naar openbare adressen: zoekt de naam op, controleert elk adres en verbindt met precies zo'n adres.
+
+    Zo zit er geen tweede DNS-vraag tussen de controle en de verbinding. De Host-header, SNI en de controle van het certificaat
+    houden de naam uit de URL: httpcore geeft hier alleen de TCP-verbinding uit handen."""
+
+    def __init__(self, network: httpcore.AsyncNetworkBackend) -> None:
+        self._network: httpcore.AsyncNetworkBackend = network
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        try:
+            addresses: list[str] = await urls.public_addresses(host, port)
+        except urls.UnknownHost as exc:
+            raise httpcore.ConnectError(str(exc)) from exc
+        limit: float = CONNECT_SECONDS if timeout is None else min(timeout, CONNECT_SECONDS)
+        failure: Exception | None = None
+        for address in addresses:
+            try:
+                return await self._network.connect_tcp(address, port, timeout=limit, local_address=local_address, socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                failure = exc
+        raise failure or httpcore.ConnectError("geen adres")
+
+    async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options: Iterable[Any] | None = None) -> Any:
+        raise httpcore.ConnectError("alleen openbare adressen")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._network.sleep(seconds)
+
+
+class _PublicTransport(httpx.AsyncHTTPTransport):
+    """De transportlaag van httpx met `_PublicBackend` eronder. httpx heeft daar geen argument voor, dus we vervangen zijn pool.
+    Heet die in een nieuwe versie anders, dan start de client niet, in plaats van zonder controle door te gaan."""
+
+    def __init__(self) -> None:
+        super().__init__(verify=_verify())
+        if not isinstance(getattr(self, "_pool", None), httpcore.AsyncConnectionPool):
+            raise RuntimeError("http_client: deze versie van httpx heeft geen bekende verbindingspool")
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=httpx.create_ssl_context(verify=_verify()),
+            max_connections=10,
+            network_backend=_PublicBackend(httpcore.AnyIOBackend()),
+        )
+
+
+async def _require_public(request: httpx.Request) -> None:
+    """De request-hook van een sessie met `public_only`: hij loopt voor de eerste stap en voor elke doorverwijzing."""
+    await urls.check_public_url(str(request.url))
+
+
 def _new_client(
     headers: httpx.Headers,
     timeout: float | httpx.Timeout,
     follow_redirects: bool,
     forget_cookies: bool,
+    public_only: bool = False,
 ) -> httpx.AsyncClient:
     """Een client met de regels van dit module. `forget_cookies` voor de gedeelde clients, een sessie houdt haar jar."""
     hooks: Mapping[str, list[audit.HttpxHook]] = audit.httpx_hooks()
+    request_hooks: list[audit.HttpxHook] = list(hooks["request"])
+    if public_only:
+        request_hooks.insert(0, _require_public)  # vooraan: een geweigerd adres is geen uitgaand verzoek in het auditlog
     response_hooks: list[audit.HttpxHook] = list(hooks["response"])
 
     async def drop_cookies(_response: httpx.Response) -> None:
@@ -150,7 +218,10 @@ def _new_client(
         follow_redirects=follow_redirects,
         trust_env=True,
         verify=_verify(),
-        event_hooks={"request": list(hooks["request"]), "response": response_hooks},
+        event_hooks={"request": request_hooks, "response": response_hooks},
+        max_redirects=PUBLIC_REDIRECTS if public_only else MAX_REDIRECTS,
+        # Achter een proxy uit de omgeving legt de proxy de verbinding: dan blijft het bij de controle in `_require_public`.
+        transport=_PublicTransport() if public_only and not urls.uses_proxy() else None,
     )
     return made
 
@@ -162,6 +233,7 @@ async def session(
     headers: dict[str, str] | None = None,
     timeout: float | httpx.Timeout = 30.0,
     follow_redirects: bool = True,
+    public_only: bool = False,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """Een kortlevende client met een eigen cookiejar, voor een keer ophalen van een pagina die de gebruiker opgaf.
 
@@ -174,9 +246,14 @@ async def session(
     De jar hoort bij deze ene client, die bij het verlaten van het `async with`-blok sluit. Een cookie komt dus nooit bij
     een ander verzoek terecht, ook niet bij een volgende `session()` met dezelfde naam. `name` is alleen voor het
     logboek, er wordt niets onder bewaard.
+
+    `public_only` voor een adres dat van buiten komt: elke stap, ook na een doorverwijzing, gaat alleen naar een openbaar adres
+    (`urls.check_public_url`), met hooguit `PUBLIC_REDIRECTS` doorverwijzingen. Anders een `urls.UnsafeUrl`. Met
+    `MEALIESHOPPER_ALLOW_LOCAL_IMPORTS` geldt dat niet.
     """
+    public_only = public_only and not urls.local_imports_allowed()
     logger.debug("Sessie %s geopend", name)
-    async with _new_client(_headers(headers), timeout, follow_redirects, forget_cookies=False) as made:
+    async with _new_client(_headers(headers), timeout, follow_redirects, forget_cookies=False, public_only=public_only) as made:
         yield made
 
 

@@ -36,7 +36,7 @@ function renderMealKitCard(recipe) {
   const store = mealKits.provider;
   return `
     <article class="recipe-card" data-mealkit-recipe="${escapeHtml(recipe.key)}">
-      ${recipe.image ? `<img src="${escapeHtml(recipe.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-hide-on-error>` : ""}
+      ${safeUrl(recipe.image) ? `<img src="${escapeHtml(safeUrl(recipe.image))}" alt="" loading="lazy" referrerpolicy="no-referrer" data-hide-on-error>` : ""}
       ${recipeCardTitle(recipe.name, `${store}:${recipe.key}`)}
       ${recipe.headline ? `<p class="recipe-card__headline">${escapeHtml(recipe.headline)}</p>` : ""}
       ${meta ? `<p class="muted">${escapeHtml(meta)}</p>` : ""}

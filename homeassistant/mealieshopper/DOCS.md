@@ -22,11 +22,11 @@ Alle opties van de add-on zijn optioneel. Een koppeling die je in de app maakt, 
 
 ### Beveiliging
 
-De webinterface staat op poort 5959 van je netwerk en heeft **geen ingress**: MealieShopper heeft zijn eigen inlog (wachtwoord, tweestapsverificatie, passkeys) en een MCP-server voor AI-assistenten die op een eigen adres bereikbaar moeten zijn. Stel de inlog in de installatie-assistent in en zet de poort niet rechtstreeks op internet. Wil je van buitenaf bij de app, zet er dan een reverse proxy met HTTPS voor; vul daarna het *Publiek adres* in. Passkeys werken alleen met een eigen domeinnaam en HTTPS (de opties *Hostnaam voor passkeys* en *Adressen voor passkeys*); zonder log je in met gebruikersnaam en wachtwoord.
+De webinterface staat op poort 5959 van je netwerk en heeft **geen ingress**: MealieShopper heeft zijn eigen inlog (wachtwoord, tweestapsverificatie, passkeys) en een MCP-server voor AI-assistenten die op een eigen adres bereikbaar moeten zijn. Stel de inlog in de installatie-assistent in en zet de poort niet rechtstreeks op internet. Over http gaat wat je invult onversleuteld over je netwerk; de app meldt dat bij het inloggen. Wil je van buitenaf bij de app, zet er dan een reverse proxy met HTTPS voor; vul daarna het *Publiek adres* in. Met *Alleen HTTPS* weigert de app daarna elk verzoek over http, ook dat van de knop **Webinterface openen**. Passkeys werken alleen met een eigen domeinnaam en HTTPS (de opties *Hostnaam voor passkeys* en *Adressen voor passkeys*); zonder log je in met gebruikersnaam en wachtwoord.
 
 ### Gegevens en back-ups
 
-Alles staat in de data-map van de add-on: de database `auth.sqlite3` en `secret.key`. Home Assistant neemt die mee in elke back-up van de add-on en zet ze ook weer terug. Tijdens een back-up wordt de add-on kort gestopt, zodat de database heel blijft. In de app maak je daarnaast een eigen back-upbestand onder **Instellingen > Systeem > Back-up en terugzetten**, bijvoorbeeld om naar een andere installatie te verhuizen.
+Alles staat in de data-map van de add-on: de database `auth.sqlite3` en `secret.key`. Home Assistant neemt die mee in elke back-up van de add-on en zet ze ook weer terug. Zo'n back-up bevat de gegevens en de sleutel samen, ook als je de optie *Geheim* invult: bewaar hem dus op een veilige plek. Tijdens een back-up wordt de add-on kort gestopt, zodat de database heel blijft. In de app maak je daarnaast een eigen back-upbestand onder **Instellingen > Systeem > Back-up en terugzetten**, bijvoorbeeld om naar een andere installatie te verhuizen.
 
 ### Updaten
 
@@ -56,11 +56,11 @@ All add-on options are optional. A link you make in the app takes precedence ove
 
 ### Security
 
-The web interface is on port 5959 of your network and has **no ingress**: MealieShopper has its own login (password, two-step verification, passkeys) and an MCP server for AI assistants that has to be reachable at its own address. Set up login in the setup guide and do not expose the port directly to the internet. To reach the app from outside, put a reverse proxy with HTTPS in front of it and enter the *Public address*. Passkeys only work with your own domain name and HTTPS (the *Passkey host name* and *Passkey addresses* options); without them you log in with a username and password.
+The web interface is on port 5959 of your network and has **no ingress**: MealieShopper has its own login (password, two-step verification, passkeys) and an MCP server for AI assistants that has to be reachable at its own address. Set up login in the setup guide and do not expose the port directly to the internet. Over http what you enter travels your network unencrypted; the app says so when you log in. To reach the app from outside, put a reverse proxy with HTTPS in front of it and enter the *Public address*. With *HTTPS only* the app then refuses every request over http, including the one from the **Open web UI** button. Passkeys only work with your own domain name and HTTPS (the *Passkey host name* and *Passkey addresses* options); without them you log in with a username and password.
 
 ### Data and backups
 
-Everything is in the add-on's data folder: the database `auth.sqlite3` and `secret.key`. Home Assistant includes it in every backup of the add-on and restores it too. The add-on is stopped briefly during a backup so the database stays intact. In the app you can also make a backup file of your own under **Settings > System > Backup and restore**, for example to move to another installation.
+Everything is in the add-on's data folder: the database `auth.sqlite3` and `secret.key`. Home Assistant includes it in every backup of the add-on and restores it too. Such a backup holds the data and the key together, also when you fill in the *Secret* option: keep it in a safe place. The add-on is stopped briefly during a backup so the database stays intact. In the app you can also make a backup file of your own under **Settings > System > Backup and restore**, for example to move to another installation.
 
 ### Updating
 

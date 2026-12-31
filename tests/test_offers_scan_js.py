@@ -8,6 +8,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from helpers import SAFE_URL_JS
+
 ROOT = Path(__file__).resolve().parents[1]
 OFFERS_JS = (ROOT / "static" / "offers.js").read_text(encoding="utf-8")
 APP_JS = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
@@ -97,6 +99,7 @@ PRELUDE = "\n".join(
     + [
         "const offersState = { sort: 'store', store: 'ah', filters: null, filtersStore: 'ah' };",
         "const t = (key, params) => key + (params ? ' ' + JSON.stringify(params) : '');",
+        SAFE_URL_JS,
         "const escapeHtml = (value) => String(value);",
         "const monthShort = (date) => date.toLocaleDateString('nl-NL', { month: 'short' }).replace(/\\.$/, '');",
         "const formatPrice = (value) => 'EUR ' + Number(value).toFixed(2);",

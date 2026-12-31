@@ -17,4 +17,6 @@ services:
     ports:
       - "5959:8000"
     volumes:
+      # De server draait als de eigenaar van deze map, of als 99:100 (nobody:users op Unraid) als die root is.
+      # Een andere gebruiker: PUID en PGID in .env.unraid.
       - "/mnt/user/appdata/mealieshopper:/data"

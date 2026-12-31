@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sqlite3
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -17,7 +16,7 @@ import test_users  # als module: de passkey van een telefoon en de opzet met geb
 from helpers import AppClient, ReadResponse, db, run  # noqa: E402
 from quart import Quart
 
-from mealieshopper import auth, readers, tasks
+from mealieshopper import auth, readers, secret_file, tasks
 from mealieshopper.app import create_app
 
 OTHER_ID: str = "u-2"
@@ -437,14 +436,13 @@ async def test_master_secret_waits_for_another_worker_without_blocking(
     ondertussen door, de event loop staat dus niet stil."""
     path: Path = data_dir / auth.SECRET_FILE
     full: str = "f" * 64
-    real_open: Callable[..., int] = os.open
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
 
-    def other_worker_wins(target: Any, flags: int, mode: int = 0o777) -> int:
-        if Path(target) == path and flags & os.O_EXCL:
-            path.write_text("half", encoding="ascii")
-            asyncio.get_running_loop().call_later(0.15, path.write_text, full, "ascii")
-            raise FileExistsError(target)
-        return real_open(target, flags, mode)
+    def other_worker_wins(source: str, target: Path) -> None:
+        assert target == path
+        path.write_text("half", encoding="ascii")
+        loop.call_soon_threadsafe(loop.call_later, 0.15, path.write_text, full, "ascii")
+        raise FileExistsError(target)
 
     ticks: list[int] = []
 
@@ -455,7 +453,7 @@ async def test_master_secret_waits_for_another_worker_without_blocking(
 
     ticking: asyncio.Task[None] = asyncio.create_task(ticker())
     try:
-        with mock.patch.object(auth.os, "open", side_effect=other_worker_wins):
+        with mock.patch.object(secret_file.os, "link", side_effect=other_worker_wins):
             assert await auth.master_secret() == full
     finally:
         ticking.cancel()

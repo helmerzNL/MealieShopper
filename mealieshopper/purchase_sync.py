@@ -11,7 +11,7 @@ import logging
 from collections.abc import Awaitable
 from typing import Any, Callable, NamedTuple
 
-from . import ah, ah_orders, crisp, crisp_orders, jumbo, jumbo_orders, picnic, picnic_orders
+from . import ah, ah_orders, crisp, crisp_orders, error_message, jumbo, jumbo_orders, picnic, picnic_orders
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ async def _sync_part(store: str, part: str, sync: Sync) -> dict[str, Any]:
         return await sync()
     except Exception as exc:  # noqa: BLE001 - de winkels zijn onofficieel: de volgende nacht opnieuw
         log.warning("Nachtelijke synchronisatie van %s (%s) mislukt: %s", store, part, exc)
-        return {"error": str(exc) or type(exc).__name__}
+        return {"error": error_message.shown(exc) or type(exc).__name__}
 
 
 async def sync_nightly() -> dict[str, dict[str, dict[str, Any]]] | None:

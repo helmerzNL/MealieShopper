@@ -171,15 +171,18 @@ function obAuthChoose(body, status) {
       <button class="button${primary ? "" : " button--secondary"}" type="button" data-ob-action="go-password">${escapeHtml(t("ob.password.button"))}</button>
     </article>`;
   const welcome = `<p>${escapeHtml(t("ob.welcome"))}</p>`;
+  const httpNotice = openedOverHttp() ? `<div class="message info ob-note">${escapeHtml(t("http.notice"))}</div>` : "";
   body.innerHTML = status.passkeyAvailable
     ? `
       ${welcome}
       ${obEnvironmentNote()}
+      ${httpNotice}
       <p>${escapeHtml(t("ob.choose.domain"))}</p>
       <div class="ob-options">${passkey}${password(false)}</div>`
     : `
       ${welcome}
       ${obEnvironmentNote()}
+      ${httpNotice}
       <div class="message warning ob-note">
         <strong>${escapeHtml(t("ob.nopasskey.title"))}</strong>
         ${escapeHtml(status.passkeyUnavailableReason || "")}
@@ -188,6 +191,21 @@ function obAuthChoose(body, status) {
       <p>${escapeHtml(t("ob.choose.nodomain"))}</p>
       <div class="ob-options">${password(true)}</div>
       <p class="ob-skip"><button class="link-button" type="button" data-ob-action="go-open">${escapeHtml(t("ob.skip_security"))}</button></p>`;
+}
+
+// Vanaf een openbaar adres vraagt een nieuwe installatie de code uit het log van de server (first_run.py).
+function obSetupCodeField() {
+  if (!state.onboarding?.setupCodeRequired) return "";
+  return `
+      <p class="muted">${escapeHtml(t("ob.setup_code.text"))}</p>
+      <label class="field"><span>${escapeHtml(t("ob.setup_code.label"))}</span><input class="input" id="ob-setup-code" value="${escapeHtml(ob.setupCode || "")}" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>`;
+}
+
+// De ingevulde code, ook onthouden voor als je alsnog een andere manier kiest. Zonder veld: niets.
+function obSetupCode() {
+  const input = $("#ob-setup-code");
+  if (input) ob.setupCode = input.value.trim();
+  return input ? ob.setupCode : undefined;
 }
 
 function obBackButton(action = "go-choose", label = t("common.back")) {
@@ -199,7 +217,7 @@ function obAuthPasskey(body, status) {
   body.innerHTML = `
     <p>${escapeHtml(t("ob.passkey.intro"))}</p>
     ${unavailable ? `<div class="message error">${escapeHtml(unavailable)}</div>` : ""}
-    <form class="auth-form" data-ob-form="passkey" autocomplete="off">
+    <form class="auth-form" data-ob-form="passkey" autocomplete="off">${obSetupCodeField()}
       <label class="field"><span>${escapeHtml(t("field.username"))}</span><input class="input" id="ob-username" value="admin" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label class="field"><span>${escapeHtml(t("ob.passkey.name_label"))}</span><input class="input" id="ob-passkey-name" value="${escapeHtml(t("ob.passkey.default_name"))}" autocomplete="off"></label>
       <div class="ob-actions">${obBackButton()}<button class="button" type="submit" ${unavailable ? "disabled" : ""}>${escapeHtml(t("ob.passkey.make"))}</button></div>
@@ -210,7 +228,7 @@ function obAuthPassword(body, status) {
   const min = status.minPasswordLength || 10;
   body.innerHTML = `
     <p>${escapeHtml(t("ob.password.intro", { min }))}</p>
-    <form class="auth-form" data-ob-form="password" autocomplete="on">
+    <form class="auth-form" data-ob-form="password" autocomplete="on">${obSetupCodeField()}
       <label class="field"><span>${escapeHtml(t("field.username"))}</span><input class="input" id="ob-username" value="admin" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label class="field"><span>${escapeHtml(t("field.password"))}</span><input class="input" id="ob-password" type="password" autocomplete="new-password" minlength="${min}" required></label>
       <label class="field"><span>${escapeHtml(t("field.repeat_password"))}</span><input class="input" id="ob-password2" type="password" autocomplete="new-password" required></label>
@@ -250,7 +268,7 @@ function obAuthOpen(body) {
       ${escapeHtml(t("ob.open.warning_text"))}
     </div>
     <p>${escapeHtml(t("ob.open.later"))}</p>
-    <form class="auth-form" data-ob-form="open">
+    <form class="auth-form" data-ob-form="open">${obSetupCodeField()}
       <label class="check"><input type="checkbox" id="ob-open-confirm"> ${escapeHtml(t("ob.open.confirm"))}</label>
       <div class="ob-actions">${obBackButton()}<button class="button" type="submit" id="ob-open-submit" disabled>${escapeHtml(t("ob.open.continue"))}</button></div>
     </form>`;
@@ -517,7 +535,7 @@ async function finishOnboarding({ then = null } = {}) {
 async function obSubmitPasskey() {
   const username = $("#ob-username").value.trim() || "admin";
   const credentialName = $("#ob-passkey-name").value.trim() || t("ob.passkey.default_name");
-  await registerPasskey({ username, credentialName, messageTarget: "#ob-message" });
+  await registerPasskey({ username, credentialName, messageTarget: "#ob-message", setupCode: obSetupCode() });
   await refreshAuthStatus();
   obGo("mealie");
 }
@@ -525,7 +543,7 @@ async function obSubmitPasskey() {
 async function obSubmitPassword() {
   const password = $("#ob-password").value;
   if (password !== $("#ob-password2").value) throw new Error(t("ob.password.mismatch"));
-  await postJson("/api/auth/password", { username: $("#ob-username").value, password });
+  await postJson("/api/auth/password", { username: $("#ob-username").value, password, setupCode: obSetupCode() });
   await refreshAuthStatus();
   obGo("auth", "mfa-offer");
 }
@@ -597,7 +615,7 @@ async function obSubmitPicnicCode() {
 }
 
 async function obSubmitOpen() {
-  await postJson("/api/auth/open", { confirm: true });
+  await postJson("/api/auth/open", { confirm: true, setupCode: obSetupCode() });
   await refreshAuthStatus();
   obGo("mealie");
 }
@@ -893,11 +911,14 @@ async function submitPasswordForm(event) {
   }
   button.disabled = true;
   try {
-    const data = await postJson("/api/auth/password", {
-      username: $("#pw-username").value,
-      password,
-      currentPassword: $("#pw-current").value,
-    });
+    const data = await withIdentityCheck((extra) =>
+      postJson("/api/auth/password", {
+        username: $("#pw-username").value,
+        password,
+        currentPassword: $("#pw-current").value,
+        ...extra,
+      })
+    );
     for (const id of ["pw-current", "pw-new", "pw-new2"]) $(`#${id}`).value = "";
     message("#password-message", data.replaced ? t("sec.password.changed") : t("sec.password.was_set"), "success");
     await refreshAuthStatus();

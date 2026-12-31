@@ -42,7 +42,7 @@ from typing import Any
 
 import aiosqlite
 
-from . import ah, audit, auth, compute, mealie, nutrition, offer_courses, recipe_diet, tasks
+from . import ah, audit, auth, compute, error_message, mealie, nutrition, offer_courses, recipe_diet, tasks
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -457,7 +457,7 @@ async def _run_refresh() -> None:
         raise
     except Exception as exc:  # noqa: BLE001 - de volgende zoekopdracht toont de fout of probeert het opnieuw
         log.warning("Calorieën van de recepten inlezen mislukt: %s", exc)
-        _refresh.update(error=str(exc)[:200] or tr("mislukt", "failed"), failedAt=time.time())
+        _refresh.update(error=error_message.shown(exc)[:200] or tr("mislukt", "failed"), failedAt=time.time())
 
 
 async def _fresh(wait: float) -> dict[str, int] | None:
@@ -881,7 +881,7 @@ async def _run_backfill() -> None:
                 failures += 1
                 _backfill["failed"] += 1
                 if failures >= MAX_FAILURES_IN_A_ROW:
-                    _finish("error", str(exc)[:200])
+                    _finish("error", error_message.shown(exc)[:200] or tr("mislukt", "failed"))
                     return
             finally:
                 _backfill["checked"] += 1
@@ -891,7 +891,7 @@ async def _run_backfill() -> None:
         raise
     except Exception as exc:  # noqa: BLE001 - de stand toont de fout
         log.warning("Voedingswaarden aanvullen mislukt: %s", exc)
-        _finish("error", str(exc)[:200] or tr("mislukt", "failed"))
+        _finish("error", error_message.shown(exc)[:200] or tr("mislukt", "failed"))
     finally:
         await audit.record(
             kind="outbound",

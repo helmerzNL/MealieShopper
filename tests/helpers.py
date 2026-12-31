@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import unittest
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager
 from http.cookiejar import Cookie
+from pathlib import Path
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
@@ -38,6 +40,12 @@ from werkzeug.wrappers import Response
 from mealieshopper import auth, http_client, tasks
 
 T = TypeVar("T")
+
+# De echte `safeUrl` uit static/app.js, voor tests die een ander script in Node draaien. Zonder die functie blijft dit leeg.
+_SAFE_URL: re.Match[str] | None = re.search(
+    r"^function safeUrl\(.*?^}$", (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8"), re.S | re.M
+)
+SAFE_URL_JS: str = f"{_SAFE_URL.group(0)}\n" if _SAFE_URL else ""
 
 
 async def settle_audit(timeout: float = 5.0) -> None:

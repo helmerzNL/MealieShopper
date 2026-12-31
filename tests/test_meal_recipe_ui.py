@@ -72,6 +72,7 @@ class MealRenderTest(unittest.TestCase):
                 function_source("mdiIcon"),
                 function_source("mealLabel"),
                 function_source("escapeHtml"),
+                function_source("safeUrl"),
                 function_source("mealServings"),
                 # De calorieën (issue #283): de hulpfuncties en de namen van de voedingswaarden.
                 function_source("kcalSpan"),

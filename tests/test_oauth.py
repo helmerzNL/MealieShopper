@@ -105,6 +105,8 @@ async def test_a_full_registry_drops_unused_clients_but_never_used_ones(owner: s
     await register()  # er is plek gemaakt
     assert await oauth.get_client(unused) is None
     assert await oauth.get_client(used) is not None
+    newest: str = await register()  # ook een app van net maakt plaats, zolang hij geen toestemming heeft
+    await tokens_for(newest)
     with pytest.raises(oauth.OAuthError) as raised:
         await register()
     assert raised.value.status == 503
@@ -322,3 +324,26 @@ async def test_two_concurrent_refreshes_of_one_token_rotate_once_and_revoke_the_
     assert "al gebruikt" in errors[0].description
     assert await scalar("SELECT COUNT(*) FROM oauth_tokens") == 2
     assert await scalar("SELECT COUNT(*) FROM oauth_tokens WHERE revoked = 0") == 0
+
+
+async def test_a_client_with_a_consent_in_progress_keeps_its_place(owner: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Een geopend toestemmingsscherm of een code die nog ingewisseld kan worden houdt de app vast; de oudste andere app gaat."""
+    monkeypatch.setattr(oauth, "MAX_CLIENTS", 3)
+    shown: str = await register()
+    await oauth.begin_consent(shown)
+    coded: str = await register()
+    code, verifier = await code_for(coded)
+    waiting: str = await register()
+    await register()
+    assert [await oauth.get_client(app) is not None for app in (shown, coded, waiting)] == [True, True, False]
+    assert (await oauth.token_request(exchange_form(coded, code, verifier), MCP_URL))["access_token"]
+
+
+async def test_a_database_without_the_consent_column_is_upgraded(owner: str) -> None:
+    await execute(
+        "CREATE TABLE oauth_clients (client_id TEXT PRIMARY KEY, client_name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    await execute("INSERT INTO oauth_clients VALUES ('msc_oud', 'Claude', ?, ?)", (f'["{REDIRECT}"]', oauth._iso(oauth._now())))
+    assert (await oauth.get_client("msc_oud") or {})["name"] == "Claude"
+    await oauth.begin_consent("msc_oud")
+    assert await tokens_for("msc_oud")

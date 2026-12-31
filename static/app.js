@@ -127,15 +127,27 @@ function $(selector) {
 // Lidl en Aldi: alleen de hosts van hun productfoto's (de server controleert ook het pad, zie image_cache.store_for).
 const STORE_IMAGE_HOSTS = [/(^|\.)static\.ah\.nl$/, /(^|\.)jumbo\.com$/, /\.picnicinternational\.com$/, /(^|\.)crispapp\.nl$/, /^www\.lidl\.nl$/, /^imgproxy-retcat\.assets\.schwarz$/, /^s7g10\.scene7\.com$/];
 
+// Een adres uit een recept, van een winkel of van Mealie, voor een `href` of `src`: alleen http, https of een pad in de app zelf. Al het
+// andere (een ander soort adres, tekst die geen adres is) geeft een lege tekst, en dan toont de aanroeper geen link.
+function safeUrl(value) {
+  const text = String(value ?? "").trim();
+  if (/^\/(?![/\\])/.test(text)) return text;
+  try {
+    return ["http:", "https:"].includes(new URL(text).protocol) ? text : "";
+  } catch {
+    return "";
+  }
+}
+
 function storeImage(url) {
   if (!url) return url;
   let host = "";
   try {
     const parsed = new URL(url, window.location.origin);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return url;
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
     host = parsed.hostname;
   } catch {
-    return url;
+    return "";
   }
   if (!STORE_IMAGE_HOSTS.some((pattern) => pattern.test(host))) return url;
   const token = btoa(unescape(encodeURIComponent(String(url)))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -203,7 +215,9 @@ async function jsonFetch(url, options = {}) {
   }
   if (/^\/api\/(?:ah|picnic|jumbo|crisp|offers)\//.test(String(url)) && typeof queueConnectorStatus === "function") queueConnectorStatus();
   if (!response.ok) {
-    throw new Error(data.error || t("err.generic"));
+    const failure = new Error(data.error || t("err.generic"));
+    failure.data = data; // wat de server nog meer meldt, zoals `confirmRequired` (withIdentityCheck)
+    throw failure;
   }
   return data;
 }
@@ -321,6 +335,18 @@ function webauthnUnavailableReason() {
   }
   return "";
 }
+
+// Komt de pagina over http van een andere machine? Dan staat er bij het inloggen en bij Beveiliging een korte melding, zonder iets
+// tegen te houden. De browser weet dit zelf: een reverse proxy die het schema niet doorgeeft, zou de server hier laten vergissen.
+function openedOverHttp(location = window.location) {
+  const host = location.hostname.replace(/^\[|\]$/g, "");
+  const local = host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d+){3}$/.test(host);
+  return location.protocol === "http:" && !local;
+}
+
+document.querySelectorAll("[data-http-notice]").forEach((notice) => {
+  notice.hidden = !openedOverHttp();
+});
 
 function publicKeyCredentialToJSON(credential) {
   return {
@@ -503,13 +529,86 @@ function startRouter() {
   if (typeof routerStart === "function") routerStart();
 }
 
-async function registerPasskey({ username, credentialName, messageTarget, invite }) {
-  message(messageTarget, t("passkey.waiting"), "info");
-  const payload = await jsonFetch("/api/auth/register/options", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, credentialName, invite }),
+// Een uitdaging van de server laten ondertekenen met een passkey die je al hebt. Geeft het antwoord als gewone JSON.
+async function answerWithPasskey(url) {
+  const { options } = await jsonFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  options.challenge = base64urlToBuffer(options.challenge);
+  options.allowCredentials = (options.allowCredentials || []).map((credential) => ({ ...credential, id: base64urlToBuffer(credential.id) }));
+  return publicKeyCredentialToJSON(await navigator.credentials.get({ publicKey: options }));
+}
+
+// Een nieuwe manier om in te loggen vraagt een bevestiging als je langer geleden inlogde. `send(extra)` doet het verzoek; vraagt de
+// server om een bevestiging (`confirmRequired`), dan opent het venster en gaat hetzelfde verzoek opnieuw, met `extra.confirm`.
+async function withIdentityCheck(send) {
+  try {
+    return await send({});
+  } catch (error) {
+    if (!error.data?.confirmRequired) throw error;
+    return askIdentity(error.data.methods || {}, send);
+  }
+}
+
+function askIdentity(methods, send) {
+  const dialog = $("#identity-dialog");
+  const form = $("#identity-form");
+  const passkey = Boolean(methods.passkey) && !webauthnUnavailableReason();
+  form.reset();
+  message("#identity-message", "");
+  $("#identity-password-field").hidden = !methods.password;
+  $("#identity-code-field").hidden = !(methods.password && methods.mfa);
+  $("#identity-submit").hidden = !methods.password;
+  $("#identity-passkey").hidden = !passkey;
+  if (!methods.password && !passkey) message("#identity-message", t("identity.elsewhere"), "warning");
+  return new Promise((resolve, reject) => {
+    let outcome = null;
+    const attempt = async (proof) => {
+      const buttons = [$("#identity-submit"), $("#identity-passkey")];
+      buttons.forEach((button) => (button.disabled = true));
+      message("#identity-message", "");
+      try {
+        outcome = { value: await send({ confirm: await proof() }) };
+        dialog.close();
+      } catch (error) {
+        message("#identity-message", error.name === "NotAllowedError" ? t("passkey.cancelled") : error.message);
+      } finally {
+        buttons.forEach((button) => (button.disabled = false));
+      }
+    };
+    const onSubmit = (event) => {
+      event.preventDefault();
+      attempt(async () => ({ password: $("#identity-password").value, code: $("#identity-code").value.trim() }));
+    };
+    const onPasskey = () => attempt(async () => ({ credential: await answerWithPasskey("/api/auth/confirm/options") }));
+    const onCancel = () => dialog.close();
+    form.addEventListener("submit", onSubmit);
+    $("#identity-passkey").addEventListener("click", onPasskey);
+    $("#identity-cancel").addEventListener("click", onCancel);
+    dialog.addEventListener(
+      "close",
+      () => {
+        form.removeEventListener("submit", onSubmit);
+        $("#identity-passkey").removeEventListener("click", onPasskey);
+        $("#identity-cancel").removeEventListener("click", onCancel);
+        form.reset();
+        if (outcome) resolve(outcome.value);
+        else reject(new Error(t("identity.cancelled")));
+      },
+      { once: true }
+    );
+    dialog.showModal();
+    (methods.password ? $("#identity-password") : passkey ? $("#identity-passkey") : $("#identity-cancel")).focus();
   });
+}
+
+async function registerPasskey({ username, credentialName, messageTarget, invite, setupCode }) {
+  message(messageTarget, t("passkey.waiting"), "info");
+  const payload = await withIdentityCheck((extra) =>
+    jsonFetch("/api/auth/register/options", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, credentialName, invite, setupCode, ...extra }),
+    })
+  );
   const options = payload.options;
   options.challenge = base64urlToBuffer(options.challenge);
   options.user.id = base64urlToBuffer(options.user.id);
@@ -526,6 +625,7 @@ async function registerPasskey({ username, credentialName, messageTarget, invite
       username,
       credentialName,
       invite,
+      setupCode,
       credential: publicKeyCredentialToJSON(credential),
     }),
   });
@@ -560,22 +660,11 @@ async function deletePasskey(credentialId) {
 
 async function loginWithPasskey() {
   message("#auth-message", t("passkey.waiting"), "info");
-  const payload = await jsonFetch("/api/auth/login/options", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  });
-  const options = payload.options;
-  options.challenge = base64urlToBuffer(options.challenge);
-  options.allowCredentials = (options.allowCredentials || []).map((credential) => ({
-    ...credential,
-    id: base64urlToBuffer(credential.id),
-  }));
-  const credential = await navigator.credentials.get({ publicKey: options });
+  const credential = await answerWithPasskey("/api/auth/login/options");
   await jsonFetch("/api/auth/login/verify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ credential: publicKeyCredentialToJSON(credential) }),
+    body: JSON.stringify({ credential }),
   });
   message("#auth-message", t("auth.logged_in"), "success");
   await refreshAuthStatus();
@@ -972,7 +1061,7 @@ function renderMeal(entry) {
     ? entry.text ? `<small class="meal__note">${escapeHtml(entry.text)}</small>` : ""
     : facts ? `<small>${facts}</small>` : "";
   const content = `
-      ${entry.imageUrl ? `<img class="meal__image" src="${escapeHtml(entry.imageUrl)}" alt="" width="64" height="64" loading="lazy" data-hide-on-error>` : ""}
+      ${safeUrl(entry.imageUrl) ? `<img class="meal__image" src="${escapeHtml(safeUrl(entry.imageUrl))}" alt="" width="64" height="64" loading="lazy" data-hide-on-error>` : ""}
       <span class="meal__text">
         <span class="meal__type">${escapeHtml(mealLabel(entry.entryType))}</span>
         <strong>${escapeHtml(mealName(entry))}</strong>
@@ -1028,12 +1117,14 @@ function openMealRecipe(entry, { move = false } = {}) {
   $("#meal-recipe-facts").innerHTML = facts;
   $("#meal-recipe-facts").hidden = !facts;
   const image = $("#meal-recipe-image");
-  image.hidden = !entry.imageUrl;
-  if (entry.imageUrl) image.src = entry.imageUrl;
+  const imageUrl = safeUrl(entry.imageUrl);
+  image.hidden = !imageUrl;
+  if (imageUrl) image.src = imageUrl;
   else image.removeAttribute("src");
   const link = $("#meal-recipe-mealie");
-  link.hidden = !entry.recipeUrl;
-  if (entry.recipeUrl) link.href = entry.recipeUrl;
+  const recipeUrl = safeUrl(entry.recipeUrl);
+  link.hidden = !recipeUrl;
+  if (recipeUrl) link.href = recipeUrl;
   else link.removeAttribute("href");
   $("#meal-recipe-body").innerHTML = renderMealRecipeBody(entry);
   if (!dialog.open) dialog.showModal();
@@ -1259,7 +1350,7 @@ function renderPlanKind() {
 function planRecipeRow(recipe) {
   const facts = factsWithKcal([recipe.minutes ? t("rsearch.minutes", { count: recipe.minutes }) : "", ...(recipe.tags || [])], [["kcal.per_serving", recipeKcal(recipe)]]);
   const meta = facts + nutritionBrief(recipe.nutrition, Boolean(facts));
-  return `${recipe.image ? `<img src="${escapeHtml(recipe.image)}" alt="" width="48" height="48" loading="lazy" data-hide-on-error>` : `<span class="plan-recipe__placeholder" aria-hidden="true">${mdiIcon(MDI_PLUS, "")}</span>`}
+  return `${safeUrl(recipe.image) ? `<img src="${escapeHtml(safeUrl(recipe.image))}" alt="" width="48" height="48" loading="lazy" data-hide-on-error>` : `<span class="plan-recipe__placeholder" aria-hidden="true">${mdiIcon(MDI_PLUS, "")}</span>`}
     <span class="plan-recipe__text"><strong>${escapeHtml(recipe.name || recipe.slug)}</strong>${meta ? `<small>${meta}</small>` : ""}</span>`;
 }
 
@@ -1410,7 +1501,7 @@ function planDone(dates, date, imported = null) {
   $("#plan-dialog").close();
   refreshMealPlanAfterChange(dates);
   if (!target || !date) return;
-  const link = imported?.mealieUrl ? ` <a href="${escapeHtml(imported.mealieUrl)}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
+  const link = safeUrl(imported?.mealieUrl) ? ` <a href="${escapeHtml(safeUrl(imported.mealieUrl))}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
   target.innerHTML = `<div class="message success">${escapeHtml(t("plan.planned", { day: formatDate(date) }))}${link}</div>`;
 }
 
@@ -1581,6 +1672,7 @@ function reviewCheaperHtml(row, chosen) {
 }
 
 function openProductPopup(url) {
+  if (!safeUrl(url)) return;
   // Een klein venster naast de lijst, zodat je het product kunt vergelijken zonder de lijst kwijt te raken.
   const popup = window.open(url, "ah-product", "popup=yes,width=1000,height=800,resizable=yes,scrollbars=yes");
   if (popup) {
@@ -1914,7 +2006,7 @@ function renderRecipeCard(recipe) {
 
 // De melding na een import in Mealie, overal hetzelfde: een link naar het recept en de knop Inplannen (zet het in het weekmenu).
 function importedMessage(data) {
-  const link = data.mealieUrl ? ` <a href="${escapeHtml(data.mealieUrl)}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
+  const link = safeUrl(data.mealieUrl) ? ` <a href="${escapeHtml(safeUrl(data.mealieUrl))}" target="_blank" rel="noreferrer noopener">${escapeHtml(t("recipe.view_mealie"))}</a>` : "";
   const plan = data.slug ? ` <button class="link-button link-button--inline" type="button" data-plan-slug="${escapeHtml(data.slug)}">${escapeHtml(t("plan.schedule"))}</button>` : "";
   return `${escapeHtml(t("recipe.imported"))}${link}${plan}`;
 }
@@ -2183,6 +2275,8 @@ function renderMealieStatus(data, { verified = false } = {}) {
     loadMealPlan();
   }
   $("#mealie-unlink").hidden = data.source !== "ui";
+  const httpNotice = $("#mealie-http-notice");
+  if (httpNotice) httpNotice.hidden = !(data.configured && data.plainPublicUrl);
   const source = $("#mealie-source");
   source.hidden = data.source !== "env";
   source.textContent =
@@ -2644,7 +2738,7 @@ function renderAhListItem(item, editable = false) {
   const product = item.product || {};
   const title = product.title || t("list.product_fallback", { id: item.productId });
   const price = Number(product.price || 0);
-  const url = item.url || product.url || "";
+  const url = safeUrl(item.url) || safeUrl(product.url);
   const meta = [product.brand, product.unitSize].filter(Boolean).join(" · ");
   const body = `
     ${product.image ? `<img src="${escapeHtml(storeImage(product.image))}" alt="" loading="lazy" data-hide-on-error>` : ""}
@@ -3083,7 +3177,7 @@ function renderAbout() {
               (component) => `
                 <li>
                   <div class="about-list__head">
-                    <a href="${escapeHtml(component.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(component.name)}</a>
+                    <a href="${escapeHtml(safeUrl(component.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(component.name)}</a>
                     ${component.version ? `<span class="about-list__version">${escapeHtml(component.version)}</span>` : ""}
                   </div>
                   <small>${escapeHtml(t(`about.desc.${component.id}`))}</small>

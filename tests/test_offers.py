@@ -1507,8 +1507,8 @@ class OffersTabMarkupTest(AppTestCase):
         self.assertIn('event.target.closest(".offer-match, .offer-flag")', script)
         self.assertIn("offersState.recipes = data.recipes", script)
         self.assertIn('t("offers.also_in"', script, "staat het recept ook in een andere bron, dan staat dat op de kaart")
-        self.assertIsNotNone(re.search(r"hidden = !offer\.url", script), "zonder adres (Picnic) geen knop naar de winkel")
-        self.assertIn("hidden = Boolean(offer.url)", script, "zonder adres staat er waarom")
+        self.assertIsNotNone(re.search(r"hidden = !offerUrl", script), "zonder adres (Picnic) geen knop naar de winkel")
+        self.assertIn("hidden = Boolean(offerUrl)", script, "zonder adres staat er waarom")
 
     def test_the_dialog_follows_the_theme_and_fits_a_phone(self):
         from pathlib import Path

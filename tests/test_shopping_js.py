@@ -11,6 +11,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from helpers import SAFE_URL_JS
+
 ROOT = Path(__file__).resolve().parents[1]
 APP_JS = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
 SHOPPING_JS = (ROOT / "static" / "shopping.js").read_text(encoding="utf-8")
@@ -287,7 +289,9 @@ class ReviewStorageTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
 class ReviewRowHtmlTest(unittest.TestCase):
-    PAGE = r"""
+    PAGE = (
+        SAFE_URL_JS
+        + r"""
     const t = (key, params = {}) => key + (Object.keys(params).length ? JSON.stringify(params) : "");
     const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
     const mdiIcon = () => "<svg></svg>";
@@ -296,6 +300,7 @@ class ReviewRowHtmlTest(unittest.TestCase):
     const cartCandidateFacts = (candidate) => [candidate.unitSize, `€${candidate.price}`];
     const reviewCheaperHtml = () => "";
     """
+    )
 
     def run_js(self, scenario):
         names = ("reviewSearchHtml", "reviewThumbHtml", "reviewOptionsHtml", "reviewRowHtml")

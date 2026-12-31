@@ -28,7 +28,7 @@ from typing import Any
 
 import aiosqlite
 
-from . import ah, auth, nutrition, tasks
+from . import ah, auth, error_message, nutrition, tasks
 from .ah_lists import _fold
 from .i18n import tr
 
@@ -262,7 +262,7 @@ async def get(force: bool = False, fetch_if_missing: bool = True) -> dict[str, A
         return await refresh()
     except Exception as exc:  # noqa: BLE001 - AH is onofficieel; val terug op de kopie
         if cached:
-            return {**cached, "ahError": str(exc) or "Vernieuwen mislukt"}
+            return {**cached, "ahError": error_message.shown(exc) or "Vernieuwen mislukt"}
         raise
 
 
