@@ -2,6 +2,20 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.3
+
+*English summary: When a required OIDC group (`OIDC_REQUIRED_GROUP`) is configured, MealieShopper now automatically requests the matching group scope (such as `groups` or `client_groups`) alongside `openid profile email` when the provider advertises it in discovery (or `groups` when `scopes_supported` is absent and `groupClaim` is `groups`). Without a required group or when the provider does not advertise a group scope, the scope stays `openid profile email`.*
+
+### Opgelost in 4.35.3
+
+Issue: [#390](https://github.com/helmerzNL/MealieShopper/issues/390).
+
+- **Groepsscope meevragen bij OIDC-groepscontrole.** Zodra **Vereiste groep** (`requiredGroup`) is ingesteld, bepaalt `oidc.authorization_scope()` op basis van `scopes_supported` uit het discovery-document of de bijbehorende groepsscope (`groupClaim` of `groups`) meegaat naast `openid profile email`. Daardoor nemen providers als Pocket ID de groepsclaim op in het ID-token. Zonder vereiste groep of bij providers zonder groepsscope in `scopes_supported` blijft de scope `openid profile email`. De Nederlandse en Engelse handleiding zijn hierop bijgewerkt.
+
+### Tests in 4.35.3
+
+- `tests/test_oidc.py` en `tests/test_reported_bugs.py`: groepsscope uit `scopes_supported` (standaard `groups`, `client_groups`, eigen groepsclaim, provider zonder groepsscope, en zonder vereiste groep).
+
 ## v4.35.2
 
 *English summary: Tighter rules for signing in, linking and the container. Failed sign-in attempts by others no longer hold up a browser you signed in on before. A new installation that is set up from a public address asks for a setup code from the server log. Adding a way to sign in asks for confirmation if you signed in more than ten minutes ago, and deleting a passkey signs out your other devices. Forwarded headers only count from a trusted proxy (every private address by default). Recipe links are only fetched from the internet, unless you allow your own network. The container runs as an ordinary user (PUID/PGID). HTTPS can be made mandatory, and you can choose which pages may embed the app. We advise everyone to update. If your reverse proxy connects from a public address, set `MEALIESHOPPER_TRUSTED_PROXIES` first.*

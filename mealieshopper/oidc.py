@@ -36,6 +36,7 @@ MAX_FLOWS = 200
 STARTS_PER_ADDRESS = 30  # begonnen inlogpogingen per adres binnen `FLOW_SECONDS`
 MAX_DOCUMENT_BYTES = 256 * 1024
 ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
+DEFAULT_SCOPES = ("openid", "profile", "email")
 OFF = {"0", "false", "no", "off"}
 
 
@@ -236,6 +237,22 @@ def validated_claims(token: dict[str, Any], keys: dict[str, Any], metadata: dict
     return dict(claims)
 
 
+def authorization_scope(current: Config, metadata: dict[str, Any]) -> str:
+    """Scopes voor het autorisatieverzoek: standaard `openid profile email`, aangevuld met de groepsscope zodra `requiredGroup` aan staat."""
+    scopes = list(DEFAULT_SCOPES)
+    if current.requiredGroup:
+        supported = metadata.get("scopes_supported")
+        if isinstance(supported, list):
+            for wanted in (current.groupClaim, "groups"):
+                if wanted and not any(ch.isspace() for ch in wanted) and wanted in supported:
+                    if wanted not in scopes:
+                        scopes.append(wanted)
+                    break
+        elif current.groupClaim == "groups":
+            scopes.append("groups")
+    return " ".join(scopes)
+
+
 async def begin(mode: str) -> tuple[str, str, str]:
     current = await config()
     if not current.enabled or not auth.auth_enabled():
@@ -277,7 +294,8 @@ async def begin(mode: str) -> tuple[str, str, str]:
             ),
         )
         await conn.commit()
-    async with http_client.oauth_client(current.clientId, current.clientSecret, uri) as client:
+    scope = authorization_scope(current, metadata)
+    async with http_client.oauth_client(current.clientId, current.clientSecret, uri, scope=scope) as client:
         url, _ = client.create_authorization_url(metadata["authorization_endpoint"], state=state, nonce=nonce, code_verifier=verifier)
     return url, state, binding
 

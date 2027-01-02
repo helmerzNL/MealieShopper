@@ -98,13 +98,13 @@ def client(
     return made
 
 
-def oauth_client(client_id: str, client_secret: str, redirect_uri: str) -> AsyncOAuth2Client:
+def oauth_client(client_id: str, client_secret: str, redirect_uri: str, *, scope: str = "openid profile email") -> AsyncOAuth2Client:
     """Een kortlevende OIDC-client; de aanroeper sluit hem met `async with` na de code-uitwisseling."""
     return AsyncOAuth2Client(
         client_id,
         client_secret,
         redirect_uri=redirect_uri,
-        scope="openid profile email",
+        scope=scope,
         code_challenge_method="S256",
         headers=_headers(None),
         timeout=15.0,

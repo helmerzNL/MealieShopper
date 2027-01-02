@@ -3612,3 +3612,22 @@ class DeploymentTest(test_hardening_deploy.AuthPasswordTestCase):
             start.side_effect = lambda *_: self.assertTrue(leave.called, "voor het starten van de server")
             entrypoint.main(["docker-entrypoint.py", "hypercorn", "run:app"])
         start.assert_called_once()
+
+
+class OidcGroupScopeTest20270102(AppTestCase):
+    """Issue #390 (2027-01-02): OIDC-groepscontrole vroeg alleen `openid profile email` aan en liet de groepsscope weg."""
+
+    def test_2027_01_02_authorization_scope_adds_group_scope_when_required(self) -> None:
+        from mealieshopper import oidc
+
+        pocket_id = {"scopes_supported": ["openid", "profile", "email", "groups", "client_groups", "offline_access"]}
+        self.assertEqual(oidc.authorization_scope(oidc.Config(requiredGroup=""), pocket_id), "openid profile email")
+        self.assertEqual(oidc.authorization_scope(oidc.Config(requiredGroup="huis"), pocket_id), "openid profile email groups")
+        self.assertEqual(
+            oidc.authorization_scope(oidc.Config(groupClaim="client_groups", requiredGroup="huis"), pocket_id),
+            "openid profile email client_groups",
+        )
+        self.assertEqual(
+            oidc.authorization_scope(oidc.Config(requiredGroup="huis"), {"scopes_supported": ["openid", "profile", "email"]}),
+            "openid profile email",
+        )
