@@ -75,7 +75,7 @@ async def owner(client, monkeypatch, provider):
     return client
 
 
-async def start(client, *, link=False):
+async def start(client, *, link=False, expected_scope="openid profile email"):
     response = (
         await client.post("/api/auth/oidc/link", headers={"X-OIDC-Action": "link"}, json={}) if link else await client.get("/api/auth/oidc/start")
     )
@@ -84,7 +84,7 @@ async def start(client, *, link=False):
     assert query["response_type"] == "code"
     assert query["code_challenge_method"] == "S256"
     assert query["redirect_uri"] == PUBLIC + oidc.CALLBACK_PATH
-    assert query["scope"] == "openid profile email"
+    assert query["scope"] == expected_scope
     return query
 
 
@@ -193,11 +193,32 @@ async def test_shared_secret_and_unsigned_tokens_are_refused(owner, provider, al
 @pytest.mark.parametrize("groups", [None, "household", [], ["other"], {"household": True}])
 async def test_required_group_is_checked_in_verified_id_token(owner, provider, signing_key, groups):
     await owner.put("/api/server-settings/oidc", json={"requiredGroup": "household"})
-    query = await start(owner, link=True)
+    query = await start(owner, link=True, expected_scope="openid profile email groups")
     provider.post(ISSUER + "token").respond(200, json=issued_token(signing_key, query, groups=groups))
     response = await callback(owner, query)
     assert "oidcError=group_required" in response.headers["Location"]
     assert await oidc.identities("owner") == []
+
+
+@pytest.mark.parametrize(
+    ("scopes_supported", "group_claim", "required_group", "expected_scope"),
+    [
+        (["openid", "profile", "email", "groups", "client_groups"], "groups", "", "openid profile email"),
+        (["openid", "profile", "email", "groups", "client_groups"], "groups", "household", "openid profile email groups"),
+        (["openid", "profile", "email", "groups", "client_groups"], "client_groups", "household", "openid profile email client_groups"),
+        (["openid", "profile", "email", "groups"], "membership", "household", "openid profile email groups"),
+        (["openid", "profile", "email"], "groups", "household", "openid profile email"),
+        (None, "groups", "household", "openid profile email groups"),
+        (None, "membership", "household", "openid profile email"),
+    ],
+)
+async def test_required_group_requests_group_scope_from_discovery(owner, provider, scopes_supported, group_claim, required_group, expected_scope):
+    metadata = dict(METADATA)
+    if scopes_supported is not None:
+        metadata["scopes_supported"] = scopes_supported
+    provider.get(ISSUER + ".well-known/openid-configuration").respond(200, json=metadata)
+    await owner.put("/api/server-settings/oidc", json={"groupClaim": group_claim, "requiredGroup": required_group})
+    await start(owner, link=True, expected_scope=expected_scope)
 
 
 async def test_custom_group_claim_is_checked_on_login_too(owner, provider, signing_key):
