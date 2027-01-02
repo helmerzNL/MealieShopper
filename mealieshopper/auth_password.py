@@ -552,7 +552,7 @@ async def confirm_identity(confirm: Any) -> ErrorReply | None:
         "passkey": await auth.passkey_count(uid) > 0,
     }
     if not (methods["password"] or methods["passkey"]):
-        if not await _count_oidc(uid):
+        if not await auth.oidc_linked(uid):
             return None
         return _json_error(
             tr("Log eerst uit en opnieuw in. Daarna kan dit 10 minuten lang.", "Sign out and in again first. You then have 10 minutes to do this."),
@@ -574,10 +574,6 @@ async def confirm_identity(confirm: Any) -> ErrorReply | None:
         return challenge if challenge and await auth.use_challenge(challenge) else None
 
     return await check_passkey(uid, confirm["credential"], take_challenge)
-
-
-async def _count_oidc(user_id: str) -> bool:
-    return await _fetchone("SELECT 1 FROM oidc_identities WHERE user_id = ?", (user_id,)) is not None
 
 
 def register_routes(app: Quart) -> None:

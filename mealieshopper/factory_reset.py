@@ -153,10 +153,16 @@ def register_routes(app: Quart) -> None:
             if body.get("credential"):
                 uid: str = user["id"]
                 wrong = await auth_password.check_passkey(uid, body.get("credential"), lambda: auth.pop_challenge(f"reset:{uid}"))
-            elif (await _owner_methods())["password"]:
+            elif (methods := await _owner_methods())["password"]:
                 wrong = await auth_password.reauthenticate(user["id"], body)
-            else:
+            elif methods["passkey"]:
                 wrong = jsonify({"error": tr("Bevestig met je passkey.", "Confirm with your passkey.")}), 400
+            else:  # alleen OIDC: de provider kan dit verzoek niet bevestigen
+                text = tr(
+                    "Stel eerst een wachtwoord of passkey in bij Profiel > Beveiliging.",
+                    "First set a password or passkey under Profile > Security.",
+                )
+                wrong = jsonify({"error": text}), 400
             if wrong:
                 return wrong
 

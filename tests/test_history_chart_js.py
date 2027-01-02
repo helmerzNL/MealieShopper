@@ -222,7 +222,7 @@ console.log(JSON.stringify({{
         self.assertIn("<dt>offers.history.stat.regular {}</dt>", stats)
         self.assertIn("offers.history.stat.regular_from", stats)
         self.assertIn("offers.regular.source.import", stats)
-        self.assertIn("2026", stats.split("regular_from")[1])
+        self.assertIn(str(date.today().year), stats.split("regular_from")[1])  # de nieuwste dag is vandaag
         # Dezelfde prijs uit twee bronnen op twee dagen: de bron is die van de nieuwste dag, en de regel noemt ook die dag.
         run: dict = {
             **salami(),

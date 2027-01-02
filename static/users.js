@@ -31,6 +31,7 @@ function userMethods(user) {
   const methods = [];
   if (user.passkeys) methods.push(t("users.method.passkey"));
   if (user.password) methods.push(t("users.method.password"));
+  if (user.oidc) methods.push(t("users.method.oidc"));
   if (user.mfa) methods.push(t("users.method.mfa"));
   return methods.length ? methods.join(" · ") : t("users.method.none");
 }

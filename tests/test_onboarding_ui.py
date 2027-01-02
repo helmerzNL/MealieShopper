@@ -218,8 +218,8 @@ class ScriptTest(AppTestCase):
         self.assertIn("onboardingVisible()", APP_JS)
         self.assertIn("!auth.setupRequired", APP_JS)
 
-    def test_security_blocks_fold_away_when_a_passkey_exists(self):
-        self.assertIn("collapsible: hasPasskey", OB_JS)
+    def test_security_blocks_fold_away_when_a_passkey_or_oidc_exists(self):
+        self.assertIn("collapsible: otherLogin", OB_JS)
         # Tweestapsverificatie is geen eigen blok meer: het zit in het wachtwoordblok.
         for name in ("password",):
             self.assertIn(f'id="{name}-toggle"', HTML)
