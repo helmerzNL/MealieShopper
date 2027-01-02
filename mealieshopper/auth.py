@@ -539,6 +539,10 @@ async def password_configured(user_id: str | None = None) -> bool:
     return await _count("password_credentials", user_id) > 0
 
 
+async def oidc_linked(user_id: str) -> bool:
+    return await _count("oidc_identities", user_id) > 0
+
+
 async def mfa_enabled(user_id: str | None = None) -> bool:
     return await _count("mfa_totp", user_id, "confirmed = 1") > 0
 

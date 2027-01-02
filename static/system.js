@@ -57,7 +57,11 @@ function renderFactoryReset() {
   $("#reset-code-field").hidden = !(asksPassword && mfa);
   $("#reset-no-restart").hidden = info.restart;
   let hint = "system.reset_auth_none";
-  if (info.authRequired) hint = password && passkey ? "system.reset_auth_both" : password ? "system.reset_auth_password" : "system.reset_auth_passkey";
+  if (info.authRequired) {
+    if (password) hint = passkey ? "system.reset_auth_both" : "system.reset_auth_password";
+    else hint = passkey ? "system.reset_auth_passkey" : "system.reset_auth_missing";
+  }
+  $("#reset-submit").disabled = hint === "system.reset_auth_missing"; // alleen OIDC: bevestigen kan dan niet
   $("#reset-auth-hint").textContent = t(hint);
 }
 

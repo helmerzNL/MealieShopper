@@ -2,6 +2,21 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.3
+
+*English summary: The screens about users and security now take OIDC into account. The user list shows OIDC for users who linked an account. Profile > Security looks at your own passkeys and your own OIDC link, and says a password and two-step verification are not needed if you sign in that way. The factory reset only asks for a passkey if you have one, and otherwise says to set a password or passkey first.*
+
+### Opgelost in 4.35.3
+
+- **Het gebruikersoverzicht toont OIDC** bij wie een OIDC-account koppelde. Wie alleen OIDC heeft, staat er niet meer als "nog geen inlog" (#388).
+- **Profiel > Beveiliging kijkt naar je eigen inlogmanieren**, niet naar die van alle gebruikers samen. Log je in via OIDC, dan staat er dat een wachtwoord en tweestapsverificatie niet nodig zijn, en kun je het blok inklappen. Dat geldt zolang OIDC aanstaat. Zonder passkey, OIDC of wachtwoord vraagt het blok om een wachtwoord in te stellen (#388).
+- **Fabrieksinstellingen vraagt alleen om een passkey als je er een hebt.** Heb je alleen OIDC, dan staat er dat je eerst een wachtwoord of passkey instelt, en de knop om te wissen staat zolang uit (#388).
+
+### Tests in 4.35.3
+
+- `tests/test_reported_bugs.py`: het overzicht en de fabrieksinstellingen met alleen OIDC, en de teksten op beide schermen per inlogmanier.
+- `tests/test_history_chart_js.py`: een test verwachtte het jaartal 2026 en faalde sinds 1 januari.
+
 ## v4.35.2
 
 *English summary: Tighter rules for signing in, linking and the container. Failed sign-in attempts by others no longer hold up a browser you signed in on before. A new installation that is set up from a public address asks for a setup code from the server log. Adding a way to sign in asks for confirmation if you signed in more than ten minutes ago, and deleting a passkey signs out your other devices. Forwarded headers only count from a trusted proxy (every private address by default). Recipe links are only fetched from the internet, unless you allow your own network. The container runs as an ordinary user (PUID/PGID). HTTPS can be made mandatory, and you can choose which pages may embed the app. We advise everyone to update. If your reverse proxy connects from a public address, set `MEALIESHOPPER_TRUSTED_PROXIES` first.*

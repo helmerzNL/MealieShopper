@@ -3612,3 +3612,87 @@ class DeploymentTest(test_hardening_deploy.AuthPasswordTestCase):
             start.side_effect = lambda *_: self.assertTrue(leave.called, "voor het starten van de server")
             entrypoint.main(["docker-entrypoint.py", "hypercorn", "run:app"])
         start.assert_called_once()
+
+
+class OidcInUserScreensTest(AuthPasswordTestCase):
+    """2027-01-02 (#388): het gebruikersoverzicht, Profiel > Beveiliging en de fabrieksinstellingen kenden OIDC niet."""
+
+    async def only_oidc(self) -> None:
+        """De beheerder is ingelogd en houdt alleen een OIDC-koppeling over."""
+        await self.setup_password()
+        with closing(db()) as conn:
+            conn.execute("DELETE FROM password_credentials")
+            conn.execute(
+                "INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)",
+                ("https://id.example.test", "sub-1", auth.OWNER_ID, auth.utcnow().isoformat()),
+            )
+            conn.commit()
+
+    async def test_2027_01_02_the_user_list_names_oidc(self) -> None:
+        await self.setup_password()
+        self.assertIs((await self.client.get("/api/users")).get_json()["users"][0]["oidc"], False)
+        await self.only_oidc()
+        user = (await self.client.get("/api/users")).get_json()["users"][0]
+        self.assertEqual((user["oidc"], user["password"], user["passkeys"]), (True, False, 0))
+
+    async def test_2027_01_02_a_factory_reset_with_only_oidc_asks_to_set_a_login_first(self) -> None:
+        await self.only_oidc()
+        reply = await self.client.post("/api/system/factory-reset", json={"confirm": "RESET"})
+        self.assertEqual(reply.status_code, 400)
+        self.assertIn("wachtwoord of passkey", reply.get_json()["error"])
+
+    @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
+    def test_2027_01_02_the_screens_look_at_the_logins_of_this_user(self) -> None:
+        static = ROOT / "static"
+        source = {name: (static / f"{name}.js").read_text(encoding="utf-8") for name in ("users", "onboarding", "system")}
+        script = """
+const nodes = {};
+const $ = (selector) => nodes[selector] ||= {hidden: false, textContent: "", value: "x", innerHTML: "", classList: {toggle() {}}, setAttribute() {}};
+const document = {activeElement: null};
+const t = (key, vars = {}) => [key, ...Object.values(vars)].join(" ");
+const state = {secFold: {}}, ob = {}, factoryResetState = {};
+"""
+        for name, function in (
+            ("users", "userMethods"),
+            ("onboarding", "applyFold"),
+            ("onboarding", "renderSecurityPanel"),
+            ("system", "renderFactoryReset"),
+        ):
+            script += test_boot_js.function_source(source[name], function) + "\n"
+        script += """
+const security = (credentialCount, linked, oidc) => {
+  // iemand anders heeft altijd een passkey: dat mag hier niet meetellen
+  state.auth = {enabled: true, authenticated: true, passwordConfigured: false, credentialCount, methods: {passkey: true, oidc},
+    oidc: {providerName: "Pocket ID"}, oidcIdentities: linked ? [{issuer: "https://id.example.test"}] : []};
+  renderSecurityPanel();
+  return [$("#password-intro").textContent, $("#mfa-intro").textContent, !$("#password-toggle").disabled, !$("#password-badge").hidden];
+};
+const reset = (password, passkey) => {
+  factoryResetState.info = {authRequired: true, restart: true, methods: {password, passkey, mfa: false}};
+  renderFactoryReset();
+  return [$("#reset-auth-hint").textContent, $("#reset-submit").disabled];
+};
+console.log(JSON.stringify({
+  users: [userMethods({oidc: true}), userMethods({password: true, oidc: true}), userMethods({})],
+  security: [security(0, true, true), security(1, true, true), security(0, true, false), security(0, false, true)],
+  reset: [reset(false, false), reset(false, true), reset(true, false), reset(true, true)],
+}));
+"""
+        self.assertEqual(
+            test_boot_js.run_node(self, script),
+            {
+                "users": ["users.method.oidc", "users.method.password · users.method.oidc", "users.method.none"],
+                "security": [
+                    ["sec.password.intro_oidc Pocket ID", "sec.mfa.optional_oidc Pocket ID", True, True],
+                    ["sec.password.intro_passkey", "sec.mfa.optional_note", True, True],
+                    ["sec.password.intro_missing", "sec.mfa.needs_password", False, False],
+                    ["sec.password.intro_missing", "sec.mfa.needs_password", False, False],
+                ],
+                "reset": [
+                    ["system.reset_auth_missing", True],
+                    ["system.reset_auth_passkey", False],
+                    ["system.reset_auth_password", False],
+                    ["system.reset_auth_both", False],
+                ],
+            },
+        )

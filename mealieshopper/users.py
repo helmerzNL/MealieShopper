@@ -65,6 +65,7 @@ async def list_users() -> list[dict[str, Any]]:
             "createdAt": row["created_at"],
             "passkeys": await auth.passkey_count(row["id"]),
             "password": await auth.password_configured(row["id"]),
+            "oidc": await auth.oidc_linked(row["id"]),
             "mfa": await auth.mfa_enabled(row["id"]),
         }
         for row in rows
