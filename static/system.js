@@ -53,12 +53,22 @@ function renderFactoryReset() {
   const info = factoryResetState.info;
   const { password, mfa, passkey } = info.methods;
   const asksPassword = info.authRequired && password;
+  const canConfirm = !info.authRequired || password || passkey;
   $("#reset-password-field").hidden = !asksPassword;
   $("#reset-code-field").hidden = !(asksPassword && mfa);
   $("#reset-no-restart").hidden = info.restart;
   let hint = "system.reset_auth_none";
-  if (info.authRequired) hint = password && passkey ? "system.reset_auth_both" : password ? "system.reset_auth_password" : "system.reset_auth_passkey";
+  if (info.authRequired) {
+    hint = password && passkey
+      ? "system.reset_auth_both"
+      : password
+        ? "system.reset_auth_password"
+        : passkey
+          ? "system.reset_auth_passkey"
+          : "system.reset_auth_local_required";
+  }
   $("#reset-auth-hint").textContent = t(hint);
+  $("#reset-submit").disabled = !canConfirm;
 }
 
 async function factoryResetPasskey() {
@@ -108,7 +118,7 @@ async function submitFactoryReset(event) {
       body.password = password;
       if (info.methods.mfa) body.code = $("#reset-code").value.trim();
     } else if (!info.methods.passkey) {
-      message("#reset-message", t("system.reset_password_needed"));
+      message("#reset-message", t(info.methods.password ? "system.reset_password_needed" : "system.reset_auth_local_required"));
       return;
     }
   }

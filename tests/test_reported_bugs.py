@@ -3612,3 +3612,136 @@ class DeploymentTest(test_hardening_deploy.AuthPasswordTestCase):
             start.side_effect = lambda *_: self.assertTrue(leave.called, "voor het starten van de server")
             entrypoint.main(["docker-entrypoint.py", "hypercorn", "run:app"])
         start.assert_called_once()
+
+
+class OidcUiTest20270102(AppTestCase):
+    """Issue #388 (2027-01-02): OIDC ontbrak in het gebruikersoverzicht en de beveiligings- en reset-teksten gingen uit van een passkey."""
+
+    async def test_2027_01_02_user_list_includes_oidc_method(self) -> None:
+        from mealieshopper import auth_password, users
+
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        with (
+            mock.patch.dict(os.environ, {"PASSKEY_AUTH_ENABLED": "true", "MEALIESHOPPER_DATA_DIR": tmp.name, "MEALIESHOPPER_AUTH_SECRET": "x"}),
+            mock.patch.object(auth_password, "SCRYPT_N", 2**4),
+        ):
+            app = create_app()
+            admin = self.client_for(app)
+            self.assertEqual((await admin.post("/api/auth/password", json={"username": "admin", "password": PASSWORD})).status_code, 200)
+            await users.create_user("u_oidc", "anna")
+            async with auth.connect() as conn:
+                await conn.execute(
+                    "INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)",
+                    ("https://id.example.test", "sub-owner", "owner", "2027-01-02T10:00:00+00:00"),
+                )
+                await conn.execute(
+                    "INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)",
+                    ("https://id.example.test", "sub-anna", "u_oidc", "2027-01-02T10:00:00+00:00"),
+                )
+                await conn.commit()
+            listed = {u["username"]: u for u in (await admin.get("/api/users")).get_json()["users"]}
+        self.assertTrue(listed["admin"]["oidc"])
+        self.assertTrue(listed["anna"]["oidc"])
+        self.assertFalse(listed["anna"]["password"])
+        self.assertEqual(listed["anna"]["passkeys"], 0)
+
+        if shutil.which("node"):
+            users_js = (ROOT / "static" / "users.js").read_text(encoding="utf-8")
+            fn = re.search(r"^function userMethods\(.*?^}$", users_js, re.S | re.M).group(0)
+            page = (
+                f"const t = (key) => key;\n{fn}\n"
+                f"console.log(JSON.stringify([userMethods({json.dumps(listed['admin'])}), userMethods({json.dumps(listed['anna'])})]));"
+            )
+            done = subprocess.run(["node", "-e", page], capture_output=True, text=True, timeout=30, check=True)
+            admin_label, anna_label = json.loads(done.stdout)
+            self.assertIn("users.method.oidc", admin_label)
+            self.assertEqual(anna_label, "users.method.oidc")
+
+    @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
+    def test_2027_01_02_security_panel_handles_oidc_only_and_per_user_passkey(self) -> None:
+        ob_js = (ROOT / "static" / "onboarding.js").read_text(encoding="utf-8")
+        fold = re.search(r"^function applyFold\(.*?^}$", ob_js, re.S | re.M).group(0)
+        render = re.search(r"^function renderSecurityPanel\(.*?^}$", ob_js, re.S | re.M).group(0)
+        script = f"""
+const makeEl = () => ({{
+  hidden: false, disabled: false, textContent: "", innerHTML: "", value: "",
+  attrs: {{}}, classes: new Set(),
+  classList: {{ toggle(name, on) {{ on ? this._el.classes.add(name) : this._el.classes.delete(name); }} }},
+  setAttribute(k, v) {{ this.attrs[k] = v; }},
+}});
+function runCase(authState) {{
+  const els = {{}};
+  for (const id of ["#security-password-box", "#password-toggle", "#password-body", "#password-badge",
+    "#password-intro", "#pw-current-field", "#pw-new-label", "#pw-submit", "#pw-username", "#mfa-intro", "#mfa-panel"]) {{
+    const el = makeEl(); el.classList._el = el; els[id] = el;
+  }}
+  const $ = (sel) => els[sel];
+  const t = (key) => key;
+  const escapeHtml = String;
+  const I18N = {{ apply() {{}}, formatNumber: String }};
+  const document = {{ activeElement: null }};
+  const state = {{ auth: authState, onboarding: {{ authEnabled: true }}, secFold: {{}} }};
+  const ob = {{ mfaBusy: false }};
+  {fold}
+  {render}
+  renderSecurityPanel();
+  return {{
+    collapsible: !els["#password-toggle"].disabled,
+    bodyHidden: els["#password-body"].hidden,
+    notNeededHidden: els["#password-badge"].hidden,
+    pwIntro: els["#password-intro"].textContent,
+    mfaIntro: els["#mfa-intro"].textContent,
+  }};
+}}
+console.log(JSON.stringify({{
+  oidcOnly: runCase({{ authenticated: true, enabled: true, passwordConfigured: false, credentialCount: 0, methods: {{ passkey: true, oidc: true }}, oidcIdentities: [{{ issuer: "https://id.example.test" }}] }}),
+  otherUserHasPasskey: runCase({{ authenticated: true, enabled: true, passwordConfigured: true, credentialCount: 0, methods: {{ passkey: true }}, oidcIdentities: [] }}),
+  ownPasskey: runCase({{ authenticated: true, enabled: true, passwordConfigured: false, credentialCount: 1, methods: {{ passkey: true }}, oidcIdentities: [] }}),
+}}));
+"""
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True)
+        out = json.loads(done.stdout)
+        self.assertEqual(
+            out["oidcOnly"],
+            {
+                "collapsible": True,
+                "bodyHidden": True,
+                "notNeededHidden": False,
+                "pwIntro": "sec.password.intro_oidc",
+                "mfaIntro": "sec.mfa.optional_oidc",
+            },
+        )
+        self.assertFalse(out["otherUserHasPasskey"]["collapsible"])
+        self.assertFalse(out["otherUserHasPasskey"]["bodyHidden"])
+        self.assertEqual(out["ownPasskey"]["pwIntro"], "sec.password.intro_passkey")
+        self.assertEqual(out["ownPasskey"]["mfaIntro"], "sec.mfa.optional_note")
+
+    @unittest.skipUnless(shutil.which("node"), "Node is niet geïnstalleerd")
+    def test_2027_01_02_factory_reset_does_not_claim_passkey_when_only_oidc_exists(self) -> None:
+        sys_js = (ROOT / "static" / "system.js").read_text(encoding="utf-8")
+        render = re.search(r"^function renderFactoryReset\(.*?^}$", sys_js, re.S | re.M).group(0)
+        script = f"""
+function runCase(info) {{
+  const els = {{}};
+  for (const id of ["#reset-password-field", "#reset-code-field", "#reset-no-restart", "#reset-auth-hint", "#reset-submit"]) {{
+    els[id] = {{ hidden: false, disabled: false, textContent: "" }};
+  }}
+  const $ = (sel) => els[sel];
+  const t = (key) => key;
+  const factoryResetState = {{ info }};
+  {render}
+  renderFactoryReset();
+  return {{ hint: els["#reset-auth-hint"].textContent, disabled: els["#reset-submit"].disabled }};
+}}
+console.log(JSON.stringify({{
+  oidcOnly: runCase({{ authRequired: true, restart: true, methods: {{ password: false, mfa: false, passkey: false }} }}),
+  passkey: runCase({{ authRequired: true, restart: true, methods: {{ password: false, mfa: false, passkey: true }} }}),
+  open: runCase({{ authRequired: false, restart: true, methods: {{ password: false, mfa: false, passkey: false }} }}),
+}}));
+"""
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["oidcOnly"], {"hint": "system.reset_auth_local_required", "disabled": True})
+        self.assertEqual(out["passkey"], {"hint": "system.reset_auth_passkey", "disabled": False})
+        self.assertEqual(out["open"], {"hint": "system.reset_auth_none", "disabled": False})

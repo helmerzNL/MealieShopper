@@ -865,15 +865,19 @@ function renderSecurityPanel() {
   if (!canManage) return;
 
   const configured = Boolean(auth.passwordConfigured);
-  const hasPasskey = Boolean(auth.methods?.passkey);
-  // Met een passkey is een wachtwoord (en dus ook tweestapsverificatie) niet nodig: dat blok is dan
-  // inklapbaar, en dicht zolang je het niet gebruikt. Zonder passkey blijft het open.
-  applyFold("password", { collapsible: hasPasskey, defaultOpen: configured, notNeeded: hasPasskey && !configured });
+  const hasPasskey = auth.authenticated ? (auth.credentialCount || 0) > 0 : Boolean(auth.methods?.passkey);
+  const hasOidc = Boolean(auth.oidcIdentities?.length);
+  const hasAlternative = hasPasskey || hasOidc;
+  // Met een passkey of OIDC is een wachtwoord (en dus ook tweestapsverificatie) niet nodig: dat blok is dan
+  // inklapbaar, en dicht zolang je het niet gebruikt. Zonder blijft het open.
+  applyFold("password", { collapsible: hasAlternative, defaultOpen: configured, notNeeded: hasAlternative && !configured });
   $("#password-intro").textContent = configured
     ? t("sec.password.intro_set")
     : !auth.enabled
       ? t("sec.password.intro_open")
-      : t("sec.password.intro_passkey");
+      : hasPasskey
+        ? t("sec.password.intro_passkey")
+        : t("sec.password.intro_oidc");
   $("#pw-current-field").hidden = !configured;
   $("#pw-new-label").textContent = configured ? t("sec.password.new") : t("field.password");
   $("#pw-submit").textContent = configured ? t("sec.password.change") : t("sec.password.set");
@@ -887,7 +891,11 @@ function renderSecurityPanel() {
     return;
   }
   if (!configured) {
-    note.textContent = hasPasskey ? t("sec.mfa.optional_note") : t("sec.mfa.needs_password");
+    note.textContent = hasPasskey
+      ? t("sec.mfa.optional_note")
+      : hasOidc
+        ? t("sec.mfa.optional_oidc")
+        : t("sec.mfa.needs_password");
     panel.innerHTML = "";
   } else if (auth.mfaEnabled) {
     note.textContent = t("sec.mfa.on", { count: I18N.formatNumber(auth.recoveryCodesLeft ?? 0) });

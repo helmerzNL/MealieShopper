@@ -543,6 +543,10 @@ async def mfa_enabled(user_id: str | None = None) -> bool:
     return await _count("mfa_totp", user_id, "confirmed = 1") > 0
 
 
+async def oidc_count(user_id: str | None = None) -> int:
+    return await _count("oidc_identities", user_id)
+
+
 async def recovery_codes_left(user_id: str | None = None) -> int:
     return await _count("mfa_recovery_codes", user_id)
 
@@ -556,7 +560,7 @@ async def passkey_registered(credential_id: str) -> bool:
 
 async def credentials_exist() -> bool:
     """Ook een uitgezette OIDC-provider mag een bestaande installatie niet terug naar eerste installatie brengen."""
-    return await passkey_count() > 0 or await password_configured() or await _count("oidc_identities", None) > 0
+    return await passkey_count() > 0 or await password_configured() or await oidc_count() > 0
 
 
 # Instellingen zonder geheim (keuzes, vlaggen): onversleuteld in app_settings.

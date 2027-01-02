@@ -2,6 +2,22 @@
 
 Elke release heeft hier een eigen kopje `## vX.Y.Z` en wordt bij het mergen naar `main` automatisch een GitHub release (zie [Releases](#releases)). De tekst onder het kopje is de release-tekst op GitHub; een stabiele release krijgt de teksten van alle versies sinds de vorige stabiele release.
 
+## v4.35.3
+
+*English summary: Users with a linked OIDC identity now show OIDC in the user list (so OIDC-only accounts no longer appear as "no login yet"). Profile > Security now checks each user's own passkeys and linked OIDC identities so OIDC-only users see accurate password and MFA notes and can collapse the password section, and the factory reset dialog only asks for a passkey when one is registered.*
+
+### Opgelost in 4.35.3
+
+Issue: [#388](https://github.com/helmerzNL/MealieShopper/issues/388).
+
+- **OIDC zichtbaar in het gebruikersoverzicht.** `users.list_users()` geeft nu ook `oidc` terug en **Instellingen > Gebruikers** toont OIDC bij elke gebruiker met een gekoppelde OIDC-identiteit (zodat een OIDC-only-account niet langer als *"nog geen inlog"* staat).
+- **Profiel > Beveiliging kijkt per gebruiker naar passkeys én OIDC.** Het blok **Wachtwoord** controleert nu per gebruiker de eigen passkeys (`credentialCount`) en gekoppelde OIDC-identiteiten (`oidcIdentities`). Een gebruiker met OIDC zonder wachtwoord krijgt een passende OIDC-uitleg bij zowel Wachtwoord als Tweestapsverificatie en kan het blok inklappen.
+- **Fabrieksinstellingen vraagt alleen om een passkey als die er is.** Zonder lokaal wachtwoord of passkey meldt het dialoogvenster nu dat je eerst een lokaal wachtwoord of passkey moet instellen en blijft de knop uit.
+
+### Tests in 4.35.3
+
+- `tests/test_reported_bugs.py`, `tests/test_users.py` en `tests/test_onboarding_ui.py`: `/api/users` geeft `oidc` terug, `userMethods()` toont OIDC, `renderSecurityPanel()` gebruikt eigen passkeys en OIDC voor tekst en inklappen, en `renderFactoryReset()` vraagt alleen om een passkey als die er echt is.
+
 ## v4.35.2
 
 *English summary: Tighter rules for signing in, linking and the container. Failed sign-in attempts by others no longer hold up a browser you signed in on before. A new installation that is set up from a public address asks for a setup code from the server log. Adding a way to sign in asks for confirmation if you signed in more than ten minutes ago, and deleting a passkey signs out your other devices. Forwarded headers only count from a trusted proxy (every private address by default). Recipe links are only fetched from the internet, unless you allow your own network. The container runs as an ordinary user (PUID/PGID). HTTPS can be made mandatory, and you can choose which pages may embed the app. We advise everyone to update. If your reverse proxy connects from a public address, set `MEALIESHOPPER_TRUSTED_PROXIES` first.*

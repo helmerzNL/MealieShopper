@@ -475,7 +475,8 @@ class ResetAndDeleteTest(UsersTestCase):
         listed = {u["username"]: u for u in (await self.admin.get("/api/users")).get_json()["users"]}
         self.assertEqual(listed["admin"]["role"], "owner")
         self.assertEqual(
-            (listed["anna"]["role"], listed["anna"]["password"], listed["anna"]["passkeys"], listed["anna"]["mfa"]), ("user", True, 0, False)
+            (listed["anna"]["role"], listed["anna"]["password"], listed["anna"]["passkeys"], listed["anna"]["mfa"], listed["anna"]["oidc"]),
+            ("user", True, 0, False, False),
         )
         self.assertEqual(list(listed)[0], "admin")
 

@@ -219,7 +219,7 @@ class ScriptTest(AppTestCase):
         self.assertIn("!auth.setupRequired", APP_JS)
 
     def test_security_blocks_fold_away_when_a_passkey_exists(self):
-        self.assertIn("collapsible: hasPasskey", OB_JS)
+        self.assertIn("collapsible: hasAlternative", OB_JS)
         # Tweestapsverificatie is geen eigen blok meer: het zit in het wachtwoordblok.
         for name in ("password",):
             self.assertIn(f'id="{name}-toggle"', HTML)
@@ -231,8 +231,12 @@ class ScriptTest(AppTestCase):
         self.assertIn("Niet nodig", NL["sec.not_needed"])
         self.assertIn("Niet nodig", NL["sec.password.intro_passkey"])
         self.assertIn("passkey", NL["sec.password.intro_passkey"])
+        self.assertIn("Niet nodig", NL["sec.password.intro_oidc"])
+        self.assertIn("OIDC", NL["sec.password.intro_oidc"])
         self.assertIn("Niet nodig", NL["sec.mfa.optional_note"])
         self.assertIn("gebruikersnaam en wachtwoord", NL["sec.mfa.optional_note"])
+        self.assertIn("Niet nodig", NL["sec.mfa.optional_oidc"])
+        self.assertIn("OIDC", NL["sec.mfa.optional_oidc"])
 
 
 class StyleTest(AppTestCase):

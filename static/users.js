@@ -32,6 +32,7 @@ function userMethods(user) {
   if (user.passkeys) methods.push(t("users.method.passkey"));
   if (user.password) methods.push(t("users.method.password"));
   if (user.mfa) methods.push(t("users.method.mfa"));
+  if (user.oidc) methods.push(t("users.method.oidc"));
   return methods.length ? methods.join(" · ") : t("users.method.none");
 }
 
